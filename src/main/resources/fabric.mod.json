@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "offgridblocks",
+  "version": "${version}",
+  "name": "Off Grid Blocks",
+  "description": "Place blocks at sub-block positions with rotation.",
+  "authors": ["ToasterStudios"],
+  "contact": {
+    "homepage": "https://modrinth.com/mod/off-da-grid-blocks",
+    "sources": "https://github.com/ToasterStudiosMods/Off-da-grid-blocks",
+    "issues": "https://github.com/ToasterStudiosMods/Off-da-grid-blocks/issues"
+  },
+  "license": "LicenseRef-TSMLv1",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.ToasterStudios.offgridblocks.OffGridBlocks"],
+    "client": ["com.ToasterStudios.offgridblocks.client.OffGridBlocksClient"]
+  },
+  "mixins": [
+    "offgridblocks.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.ToasterStudios.offgridblocks.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "DisplayEntityAccessor",
+    "BlockDisplayEntityAccessor",
+    "BlockItemMixin",
+    "PlayerInteractRangeMixin"
+  ],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
