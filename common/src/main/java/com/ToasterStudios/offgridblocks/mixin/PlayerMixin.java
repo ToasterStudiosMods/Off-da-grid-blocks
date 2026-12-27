@@ -1,0 +1,42 @@
+package com.ToasterStudios.offgridblocks.mixin;
+
+import com.ToasterStudios.offgridblocks.collision.TiltedCollisions;
+import com.ToasterStudios.offgridblocks.placement.ShadowBlockArea;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+
+@Mixin(Player.class)
+public abstract class PlayerMixin {
+    /**
+     * Container menus (chest, furnace, etc.) check every tick that the player is still near the block.
+     * The real block behind an off-grid one sits in the hidden region, so that check always passes there.
+     */
+    @ModifyReturnValue(method = "isWithinBlockInteractionRange", at = @At("RETURN"))
+    private boolean offgridblocks$reachHiddenRegion(boolean original, BlockPos pos, double buffer) {
+        return original || ShadowBlockArea.isShadowPos(pos);
+    }
+
+    /** Sneaking must stop at the real edge of a tilted block, and not mid-air next to it. */
+    @ModifyReturnValue(method = "canFallAtLeast", at = @At("RETURN"))
+    private boolean offgridblocks$sneakOnTiltedBlocks(boolean original, double x, double z, double height) {
+        if (!original) return false;
+        Player self = (Player) (Object) this;
+        AABB b = self.getBoundingBox();
+        return !TiltedCollisions.overlaps(self.level(), self,
+                new AABB(b.minX + x, b.minY - height - 1.0e-4, b.minZ + z, b.maxX + x, b.minY, b.maxZ + z));
+    }
+
+    /** Don't stand up into a tilted block overhead. */
+    @ModifyReturnValue(method = "canPlayerFitWithinBlocksAndEntitiesWhen", at = @At("RETURN"))
+    private boolean offgridblocks$fitUnderTiltedBlocks(boolean original, Pose pose) {
+        if (!original) return false;
+        Player self = (Player) (Object) this;
+        return !TiltedCollisions.overlaps(self.level(), self,
+                self.getDimensions(pose).makeBoundingBox(self.position()).deflate(1.0e-7));
+    }
+}

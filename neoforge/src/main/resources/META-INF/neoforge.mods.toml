@@ -1,0 +1,22 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "LicenseRef-TSMLv1"
+issueTrackerURL = "https://github.com/ToasterStudiosMods/Off-da-grid-blocks/issues"
+
+[[mods]]
+modId = "offgridblocks"
+version = "${version}"
+displayName = "Off Grid Blocks"
+authors = "ToasterStudios"
+displayURL = "https://modrinth.com/mod/off-da-grid-blocks"
+description = "Place any block tilted and off the grid, with hitboxes that match."
+
+[[mixins]]
+config = "offgridblocks.mixins.json"
+
+[[dependencies.offgridblocks]]
+modId = "minecraft"
+type = "required"
+versionRange = "${neoforge_mc_range}"
+ordering = "NONE"
+side = "BOTH"

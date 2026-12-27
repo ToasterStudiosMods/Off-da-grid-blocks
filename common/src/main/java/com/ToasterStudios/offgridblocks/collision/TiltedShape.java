@@ -62,4 +62,29 @@ public final class TiltedShape {
     public void raycast(double ox, double oy, double oz, double dx, double dy, double dz, Contact out) {
         for (TiltedBox b : boxes) b.raycast(ox, oy, oz, dx, dy, dz, out);
     }
+
+    /** The outward direction of whichever face the point lies on (or is nearest to). */
+    public double[] normalAt(double x, double y, double z) {
+        double best = Double.MAX_VALUE;
+        double[] n = {0, 1, 0};
+        for (TiltedBox b : boxes) {
+            double face = -Double.MAX_VALUE;
+            int axis = 1;
+            double sign = 1;
+            for (int i = 0; i < 3; i++) {
+                double along = (x - b.cx) * b.u[i * 3] + (y - b.cy) * b.u[i * 3 + 1] + (z - b.cz) * b.u[i * 3 + 2];
+                double past = Math.abs(along) - (i == 0 ? b.hx : i == 1 ? b.hy : b.hz);
+                if (past > face) {
+                    face = past;
+                    axis = i;
+                    sign = along < 0 ? -1 : 1;
+                }
+            }
+            if (Math.abs(face) < best) {
+                best = Math.abs(face);
+                n = new double[]{sign * b.u[axis * 3], sign * b.u[axis * 3 + 1], sign * b.u[axis * 3 + 2]};
+            }
+        }
+        return n;
+    }
 }

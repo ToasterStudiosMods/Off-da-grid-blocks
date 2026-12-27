@@ -1,19 +1,19 @@
 package com.ToasterStudios.offgridblocks.placement;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.chunk.ChunkStatus;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * A hidden, force-loaded region where the mod stores REAL blocks paired to off-grid blocks
- * that need a {@link net.minecraft.block.entity.BlockEntity}. The player only sees the
- * {@link net.minecraft.entity.decoration.DisplayEntity.BlockDisplayEntity} visual at the
- * off-grid position; vanilla interactions ({@code onUse}, container screens, smelting,
+ * that need a block entity. The player only sees the
+ * BlockDisplay visual at the
+ * off-grid position; vanilla interactions (right-clicks, container screens, smelting,
  * etc.) go through the real block + BE living here.
  *
  * Trade-offs documented in the OffGridBlocks readme: hopper/comparator outputs are local
@@ -64,7 +64,7 @@ public final class ShadowBlockArea {
      * Place a redstone-type block in the mirror at the position matching its grid cell, so it
      * connects to neighbouring off-grid redstone. Returns the mirror position used.
      */
-    public static BlockPos allocateMirror(ServerWorld world, BlockState state, BlockPos gridCell) {
+    public static BlockPos allocateMirror(ServerLevel world, BlockState state, BlockPos gridCell) {
         BlockPos pos = mirrorPos(gridCell);
         // Force-load + fully tick this chunk so redstone updates / scheduled ticks (repeaters,
         // observers) actually process.
@@ -73,10 +73,10 @@ public final class ShadowBlockArea {
 
         // Support floor: only add a barrier if nothing is already below (don't overwrite a
         // redstone block / component that legitimately sits beneath this one).
-        if (world.getBlockState(pos.down()).isAir()) {
-            world.setBlockState(pos.down(), Blocks.BARRIER.getDefaultState(), Block.NOTIFY_LISTENERS);
+        if (world.getBlockState(pos.below()).isAir()) {
+            world.setBlock(pos.below(), Blocks.BARRIER.defaultBlockState(), Block.UPDATE_CLIENTS);
         }
-        world.setBlockState(pos, state, Block.NOTIFY_ALL); // NOTIFY_ALL so redstone re-evaluates
+        world.setBlock(pos, state, Block.UPDATE_ALL); // UPDATE_ALL so redstone re-evaluates
         return pos;
     }
 
@@ -91,19 +91,20 @@ public final class ShadowBlockArea {
      * Find the first empty slot, place {@code state} there, and return its position.
      * Returns null if the region is full.
      */
-    public static BlockPos allocate(ServerWorld world, BlockState state) {
+    public static BlockPos allocate(ServerLevel world, BlockState state) {
         ensureLoaded(world);
         for (int i = 0; i < MAX_SLOTS; i++) {
             BlockPos pos = indexToPos(i);
+            if (world.isOutsideBuildHeight(pos)) break; // shorter dimensions have fewer slots
             if (world.getBlockState(pos).isAir()) {
                 // Clear a 3x3x3 air bubble so stray terrain can't be a neighbor of our shadow block.
                 for (int dx = -1; dx <= 1; dx++) {
                     for (int dy = -1; dy <= 1; dy++) {
                         for (int dz = -1; dz <= 1; dz++) {
                             if (dx == 0 && dy == 0 && dz == 0) continue;
-                            BlockPos neighbor = pos.add(dx, dy, dz);
+                            BlockPos neighbor = pos.offset(dx, dy, dz);
                             if (!world.getBlockState(neighbor).isAir()) {
-                                world.setBlockState(neighbor, Blocks.AIR.getDefaultState(), Block.NOTIFY_LISTENERS);
+                                world.setBlock(neighbor, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
                             }
                         }
                     }
@@ -113,8 +114,8 @@ public final class ShadowBlockArea {
                 // pressure plates, flowers on dirt...) pop off in the open shadow region — which made
                 // the off-grid copy read "air" and delete itself ("can't place redstone"). Barrier is
                 // solid (supports them) but doesn't conduct redstone (no cross-talk between slots).
-                world.setBlockState(pos.down(), Blocks.BARRIER.getDefaultState(), Block.NOTIFY_LISTENERS);
-                world.setBlockState(pos, state, Block.NOTIFY_LISTENERS);
+                world.setBlock(pos.below(), Blocks.BARRIER.defaultBlockState(), Block.UPDATE_CLIENTS);
+                world.setBlock(pos, state, Block.UPDATE_CLIENTS);
                 return pos;
             }
         }
@@ -123,13 +124,13 @@ public final class ShadowBlockArea {
     }
 
     /** Free a slot (and its support barrier). Items in any container BE are the caller's responsibility. */
-    public static void free(ServerWorld world, BlockPos pos) {
+    public static void free(ServerLevel world, BlockPos pos) {
         if (pos == null || !isShadowPos(pos)) return;
-        // NOTIFY_ALL so neighbouring mirror redstone re-evaluates — when a source block is broken,
+        // UPDATE_ALL so neighbouring mirror redstone re-evaluates — when a source block is broken,
         // dependent dust/lamps/repeaters depower instead of staying stuck on.
-        world.setBlockState(pos, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
-        if (world.getBlockState(pos.down()).isOf(Blocks.BARRIER)) {
-            world.setBlockState(pos.down(), Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL);
+        world.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        if (world.getBlockState(pos.below()).is(Blocks.BARRIER)) {
+            world.setBlock(pos.below(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         }
     }
 
@@ -152,7 +153,7 @@ public final class ShadowBlockArea {
     }
 
     /** Force-load all chunks the shadow region overlaps so BlockEntities keep ticking. */
-    public static void ensureLoaded(ServerWorld world) {
+    public static void ensureLoaded(ServerLevel world) {
         int chunkOriginX = ORIGIN_X >> 4;
         int chunkOriginZ = ORIGIN_Z >> 4;
         int chunksX = ((WIDTH * SPACING) + 15) >> 4;

@@ -1,29 +1,30 @@
 package com.ToasterStudios.offgridblocks.entity;
 
 import com.ToasterStudios.offgridblocks.OffGridBlocks;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.SpawnGroup;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.util.Identifier;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
 
 public final class ModEntities {
+    public static final Identifier OFF_GRID_BLOCK_ID = OffGridBlocks.id("off_grid_block");
+    public static final ResourceKey<EntityType<?>> OFF_GRID_BLOCK_KEY =
+            ResourceKey.create(Registries.ENTITY_TYPE, OFF_GRID_BLOCK_ID);
+
+    /** Set by {@link #create()}, which each loader calls while it registers entity types. */
+    public static EntityType<OffGridBlockEntity> OFF_GRID_BLOCK;
 
     private ModEntities() {}
 
-    public static final EntityType<OffGridBlockEntity> OFF_GRID_BLOCK =
-            Registry.register(
-                    Registries.ENTITY_TYPE,
-                    Identifier.of(OffGridBlocks.MOD_ID, "off_grid_block"),
-                    EntityType.Builder.create(OffGridBlockEntity::new, SpawnGroup.MISC)
-                            .dimensions(1.0f, 1.0f)
-                            .makeFireImmune()
-                            .maxTrackingRange(10)
-                            .trackingTickInterval(3)
-                            .build("off_grid_block")
-            );
-
-    public static void register() {
-        // Class-load trigger; the static field above handles registration.
+    public static EntityType<OffGridBlockEntity> create() {
+        OFF_GRID_BLOCK = EntityType.Builder.<OffGridBlockEntity>of(OffGridBlockEntity::new, MobCategory.MISC)
+                .sized(1.0f, 1.0f)
+                .fireImmune()
+                .noLootTable()
+                .clientTrackingRange(10)
+                .updateInterval(3)
+                .build(OFF_GRID_BLOCK_KEY);
+        return OFF_GRID_BLOCK;
     }
 }

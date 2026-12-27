@@ -1,11 +1,11 @@
 package com.ToasterStudios.offgridblocks.placement;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.LightBlock;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LightBlock;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Off-grid visuals are rendered by BlockDisplay entities, which emit no block light.
@@ -22,31 +22,31 @@ public final class OffGridLight {
      * If {@code state} emits light and the containing grid cell is replaceable (air/water/etc.),
      * place a light block there. Returns the light block's position, or null if none was placed.
      */
-    public static BlockPos placeFor(ServerWorld world, BlockState state, double centerX, double centerY, double centerZ) {
-        int luminance = state.getLuminance();
+    public static BlockPos placeFor(ServerLevel world, BlockState state, double centerX, double centerY, double centerZ) {
+        int luminance = state.getLightEmission();
         if (luminance <= 0) return null;
 
-        BlockPos pos = BlockPos.ofFloored(centerX, centerY, centerZ);
+        BlockPos pos = BlockPos.containing(centerX, centerY, centerZ);
         BlockState existing = world.getBlockState(pos);
         // Only replace air / fluids / other replaceable blocks so we never overwrite real builds.
-        if (!existing.isAir() && !existing.isReplaceable()) return null;
+        if (!existing.isAir() && !existing.canBeReplaced()) return null;
 
-        BlockState light = Blocks.LIGHT.getDefaultState()
-                .with(LightBlock.LEVEL_15, Math.min(15, luminance))
-                .with(LightBlock.WATERLOGGED, existing.getFluidState().isStill());
-        world.setBlockState(pos, light, Block.NOTIFY_ALL);
+        BlockState light = Blocks.LIGHT.defaultBlockState()
+                .setValue(LightBlock.LEVEL, Math.min(15, luminance))
+                .setValue(LightBlock.WATERLOGGED, existing.getFluidState().isSource());
+        world.setBlock(pos, light, Block.UPDATE_ALL);
         return pos;
     }
 
     /** Remove a previously placed light block (only if it's still a light block). */
-    public static void remove(ServerWorld world, BlockPos pos) {
+    public static void remove(ServerLevel world, BlockPos pos) {
         if (pos == null) return;
         BlockState state = world.getBlockState(pos);
-        if (state.isOf(Blocks.LIGHT)) {
-            boolean waterlogged = state.get(LightBlock.WATERLOGGED);
-            world.setBlockState(pos,
-                    waterlogged ? Blocks.WATER.getDefaultState() : Blocks.AIR.getDefaultState(),
-                    Block.NOTIFY_ALL);
+        if (state.is(Blocks.LIGHT)) {
+            boolean waterlogged = state.getValue(LightBlock.WATERLOGGED);
+            world.setBlock(pos,
+                    waterlogged ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState(),
+                    Block.UPDATE_ALL);
         }
     }
 }
