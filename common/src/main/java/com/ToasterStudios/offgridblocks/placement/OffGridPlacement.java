@@ -270,7 +270,7 @@ public final class OffGridPlacement {
 
     /** Blocks that participate in redstone — routed to the position-preserving mirror so they wire up. */
     private static boolean isRedstoneType(Block b) {
-        return b instanceof RedStoneWireBlock
+        return b == Blocks.REDSTONE_WIRE
                 || b instanceof DiodeBlock   // repeater, comparator
                 || b instanceof ObserverBlock
                 || b instanceof RedstoneTorchBlock          // incl. wall torch

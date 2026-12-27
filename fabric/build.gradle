@@ -5,3 +5,14 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${project.fabric_loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 }
+
+// The collision maths has no Minecraft in it, so its tests run without starting the game.
+sourceSets.test { java.srcDir rootProject.file('common/src/test/java') }
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+test {
+    useJUnitPlatform()
+    testLogging { events 'passed', 'failed'; showStandardStreams = true }
+}

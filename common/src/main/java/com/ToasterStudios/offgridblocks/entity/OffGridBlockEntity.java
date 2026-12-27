@@ -394,11 +394,6 @@ public class OffGridBlockEntity extends Entity {
     }
 
     @Override
-    public PushReaction getPistonPushReaction() {
-        return PushReaction.IGNORE;
-    }
-
-    @Override
     public ItemStack getPickResult() {
         return new ItemStack(getRepresentedState().getBlock());
     }

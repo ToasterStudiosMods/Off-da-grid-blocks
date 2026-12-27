@@ -13,6 +13,7 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -66,7 +67,7 @@ public class OffGridBlockEntityRenderer
         float width = Minecraft.getInstance().gameRenderer.gameRenderState().windowRenderState.appropriateLineWidth;
         poseStack.pushPose();
         poseStack.translate(state.origin.x, state.origin.y, state.origin.z);
-        poseStack.mulPose(state.rotation);
+        poseStack.mulPose(new Matrix4f().rotation(state.rotation));
         collector.submitShapeOutline(poseStack, state.shape, RenderTypes.lines(), OUTLINE_COLOR, width, false);
         poseStack.popPose();
     }
