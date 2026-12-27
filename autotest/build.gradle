@@ -1,0 +1,14 @@
+// Test-only: drives a real client and measures the mod. The one jar loads on both Fabric and NeoForge.
+apply plugin: 'net.fabricmc.fabric-loom'
+
+// Unlike the loader projects this doesn't contain the mod; it runs next to the real jar.
+sourceSets.main {
+    java.srcDirs = ['src/main/java']
+    resources.srcDirs = ['src/main/resources']
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.fabric_loader_version}"
+    compileOnly(project(':fabric')) { transitive = false }
+}

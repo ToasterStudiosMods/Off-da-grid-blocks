@@ -2,15 +2,15 @@
 
 Branch `port-26`. `main` is the original Fabric 1.21.1 mod and is untouched. Delete this file before merging.
 
-**State: does not compile yet.** Nothing has been run in the game. Only the collision maths has been tested (11 unit tests, outside Minecraft, all passing).
+**State: builds and runs on Fabric and NeoForge.** Hitboxes and the older features were tested in a real single-player game on each loader (see "Tests in the game").
 
 ## Build
 
 - JDK **25** for both loaders. The Gradle wrapper is 9.9.4. `gradlew` isn't executable in git, so use `sh gradlew`.
 - Fabric: `sh gradlew :fabric:build`, jar in `fabric/build/libs/`
 - NeoForge: `sh gradlew :neoforge:build`, jar in `neoforge/build/libs/`
-- Maths tests: `sh gradlew :fabric:test` (this Gradle wiring is new and hasn't been run; the tests passed with plain javac + JUnit)
-- Run the game: `sh gradlew :fabric:runClient`. NeoForge has no run config yet; add `runs { client { client() } }` inside `neoForge {}` in `neoforge/build.gradle`.
+- Maths tests: `sh gradlew :fabric:test`
+- Run the game: `sh gradlew :fabric:runClient`. NeoForge has no run config; the tests ran the built jar from a launcher.
 - Versions are in `versions/26.4.1.properties`: Minecraft 26.4.1, Fabric Loader 0.20.1, Fabric API 0.170.1+26.4.1, NeoForge 26.4.1.7-beta. `-Pmc=X` picks another file in `versions/`.
 - GitHub Actions only runs by hand now (`workflow_dispatch`).
 
@@ -18,16 +18,13 @@ Why 26.4.1: it's the newest release and Fabric API supports it. NeoForge for 26.
 
 Minecraft 26.x isn't obfuscated: Mojang names, no mappings, and no remapping plugin.
 
-## Compile errors
+## Tests in the game
 
-The last build (commit 40fe0d6) got through both loaders' setup and stopped at the same 4 errors in shared code:
+`autotest/` is a separate, test-only mod; its one jar loads on both loaders and must never be published. Build it with `sh gradlew :autotest:build`, put it in `mods/` beside the real jar (and Fabric API on Fabric), and start the game. It makes a flat world, plays by itself and logs `OGTEST PASS|FAIL`. `-Doffgridtest=hitbox` or `features` runs half of it.
 
-1. `PushReaction.IGNORE` doesn't exist. Fixed by removing an override that wasn't needed.
-2. `RedStoneWireBlock` doesn't exist. Now compares with `Blocks.REDSTONE_WIRE`.
-3. `PoseStack.mulPose` takes a `Matrix4fc`. Now wraps the rotation in a matrix.
-4. **Open:** `PushReaction.BLOCK` doesn't exist, in `OffGridBlockEntity.isMovable`. Look up the new name for "can't be pushed" (obsidian).
+It judges hitboxes against the matrix the block is drawn with and vanilla's own shape and ray code, not against this mod's maths.
 
-Fixes 1 to 3 haven't been compiled. More errors may show once these are gone.
+Bugs it found, now fixed: clicking a door opened only one half (also on `main`); sneaking didn't stop at an edge whose side wall leans out below it.
 
 ## Layout
 
@@ -53,18 +50,19 @@ Limits: players and mobs still have upright boxes themselves, so on a slope the 
 
 ## Changed on purpose
 
-- Beds place two halves, like doors. In 26.4 `BedBlock` has no block entity, so I expect each half to be drawn separately. **Check this in game.**
+- Beds place two halves, like doors. In 26.4 `BedBlock` has no block entity, so each half is drawn separately. Checked in game: both halves show.
 - Anvils now get a hidden real block, because their screen needs one to stay open.
 - Placing on an off-grid block pushes out along its real face. Placing on normal blocks is the same as before.
 - Blocks saved by the 1.21.1 version get their tilt from the saved yaw and pitch. Untested.
 
 ## Left to do
 
-1. Finish compiling on both loaders, then check that all mixins apply at startup (none has been loaded yet).
-2. Play-test both loaders with the lists below.
-3. Write in-game tests for hitbox accuracy (none exist yet).
-4. Rewrite the Modrinth description: it still says collision is upright, 1.21.1 and Fabric only.
-5. Publishing on Modrinth and merging into `main` both wait for the owner's yes.
+1. A dedicated server hasn't been tried (needs the EULA accepted): rubber-banding, the flying kick, and two players at once.
+2. Worlds saved by the 1.21.1 version haven't been loaded.
+3. Survival players reach off-grid blocks from 3 blocks away, not 4.5, because the game treats them as entities. `main` is the same.
+4. Nether portals put you on a new platform at the matching coordinates, not back at the portal you left, as on `main`.
+5. Rewrite the Modrinth description: it still says collision is upright, 1.21.1 and Fabric only.
+6. Publishing on Modrinth and merging into `main` both wait for the owner's yes.
 
 ## Features that must keep working
 

@@ -9,3 +9,5 @@ pluginManagement {
 
 rootProject.name = 'offgridblocks'
 include 'fabric', 'neoforge'
+// Test-only mod that plays the game by script. Not part of the released jars.
+include 'autotest'

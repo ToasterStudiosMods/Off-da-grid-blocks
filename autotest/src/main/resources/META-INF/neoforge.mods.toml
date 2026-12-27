@@ -1,0 +1,11 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "LicenseRef-TSMLv1"
+
+[[mods]]
+modId = "offgridblocks_autotest"
+version = "${version}"
+displayName = "Off Grid Blocks Auto Test (not for players)"
+
+[[mixins]]
+config = "offgridblocks_autotest.mixins.json"

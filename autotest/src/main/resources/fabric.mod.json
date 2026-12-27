@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "offgridblocks_autotest",
+  "version": "${version}",
+  "name": "Off Grid Blocks Auto Test (not for players)",
+  "environment": "client",
+  "mixins": ["offgridblocks_autotest.mixins.json"],
+  "depends": { "offgridblocks": "*" }
+}
