@@ -20,7 +20,7 @@ public final class MoveSolver {
     public record Placed(TiltedShape shape, double x, double y, double z) {}
 
     /** Surfaces up to 60 degrees can be walked on. Anything steeper is a wall. */
-    private static final double WALKABLE = 0.5;
+    static final double WALKABLE = 0.5;
     private static final double WALKABLE_SLOPE = 1.75; // a touch over tan(60 degrees)
     private static final double TINY = 1.0e-7;
 

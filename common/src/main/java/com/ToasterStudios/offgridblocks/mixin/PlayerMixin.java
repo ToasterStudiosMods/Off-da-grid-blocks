@@ -26,9 +26,8 @@ public abstract class PlayerMixin {
     private boolean offgridblocks$sneakOnTiltedBlocks(boolean original, double x, double z, double height) {
         if (!original) return false;
         Player self = (Player) (Object) this;
-        AABB b = self.getBoundingBox();
-        return !TiltedCollisions.overlaps(self.level(), self,
-                new AABB(b.minX + x, b.minY - height - 1.0e-4, b.minZ + z, b.maxX + x, b.minY, b.maxZ + z));
+        // A side wall leaning out below the edge would also be in the way, but you'd slide off it.
+        return !TiltedCollisions.hasFooting(self.level(), self, self.getBoundingBox().move(x, 0, z), height + 1.0e-4);
     }
 
     /** Don't stand up into a tilted block overhead. */

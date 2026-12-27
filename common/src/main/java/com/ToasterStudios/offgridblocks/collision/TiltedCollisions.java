@@ -66,6 +66,17 @@ public final class TiltedCollisions {
         return false;
     }
 
+    /** Whether a box dropped by {@code height} would land on a surface flat enough to stand on. */
+    public static boolean hasFooting(Level level, @Nullable Entity mover, AABB box, double height) {
+        Vec3 c = box.getCenter();
+        double ex = box.getXsize() / 2, ey = box.getYsize() / 2, ez = box.getZsize() / 2;
+        Contact contact = new Contact();
+        for (MoveSolver.Placed p : solidsIn(level, mover, box.expandTowards(0, -height, 0))) {
+            p.shape().sweep(c.x - p.x(), c.y - p.y(), c.z - p.z(), ex, ey, ez, 0, -height, 0, contact);
+        }
+        return contact.hit && contact.ny >= MoveSolver.WALKABLE;
+    }
+
     public static Predicate<Entity> notOffGrid(Predicate<Entity> filter) {
         return e -> !(e instanceof OffGridBlockEntity) && filter.test(e);
     }
