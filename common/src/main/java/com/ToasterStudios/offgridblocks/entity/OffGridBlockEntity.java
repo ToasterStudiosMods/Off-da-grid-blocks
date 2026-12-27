@@ -31,6 +31,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -771,6 +772,18 @@ public class OffGridBlockEntity extends Entity {
                     ((BlockDisplayAccessor) blockDisplay).offgridblocks$setBlockState(shadowState);
                 }
             }
+            if (shadowState.getBlock() instanceof DoorBlock) openOtherHalf(world, shadowState);
+        }
+    }
+
+    /** The two halves' hidden blocks aren't next to each other, so vanilla can't swing them together. */
+    private void openOtherHalf(ServerLevel world, BlockState door) {
+        if (this.siblingUuid == null || !(world.getEntity(this.siblingUuid) instanceof OffGridBlockEntity other)
+                || other.shadowPos == null) return;
+        BlockState half = world.getBlockState(other.shadowPos);
+        if (half.is(door.getBlock()) && half.getValue(DoorBlock.OPEN) != door.getValue(DoorBlock.OPEN)) {
+            world.setBlock(other.shadowPos, half.setValue(DoorBlock.OPEN, door.getValue(DoorBlock.OPEN)), Block.UPDATE_CLIENTS);
+            other.syncFromShadow(world);
         }
     }
 
