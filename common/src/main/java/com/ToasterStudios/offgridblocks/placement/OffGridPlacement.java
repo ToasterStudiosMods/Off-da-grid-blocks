@@ -5,7 +5,7 @@ import com.ToasterStudios.offgridblocks.entity.ModEntities;
 import com.ToasterStudios.offgridblocks.entity.OffGridBlockEntity;
 import com.ToasterStudios.offgridblocks.mixin.BlockDisplayAccessor;
 import com.ToasterStudios.offgridblocks.mixin.DisplayAccessor;
-import OffGridObservers;
+import com.ToasterStudios.offgridblocks.observer.OffGridObservers;
 import com.mojang.math.Transformation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
