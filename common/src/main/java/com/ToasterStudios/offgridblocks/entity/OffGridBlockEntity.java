@@ -710,7 +710,7 @@ public class OffGridBlockEntity extends Entity {
     }
 
     private static boolean isMovable(OffGridBlockEntity e) {
-        return e.getRepresentedState().getPistonPushReaction() != PushReaction.BLOCK
+        return e.getRepresentedState().getPistonPushReaction() != PushReaction.IMMOVEABLE
                 && !e.isPistonHead;
     }
 
