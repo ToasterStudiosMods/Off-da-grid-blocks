@@ -1,0 +1,6 @@
+apply plugin: 'net.neoforged.moddev'
+
+neoForge {
+    version = project.neoforge_version
+    mods { offgridblocks { sourceSet sourceSets.main } }
+}

@@ -1,12 +1,11 @@
 pluginManagement {
     repositories {
-        maven {
-            name = 'Fabric'
-            url = 'https://maven.fabricmc.net/'
-        }
+        maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+        maven { name = 'NeoForged'; url = 'https://maven.neoforged.net/releases/' }
         mavenCentral()
         gradlePluginPortal()
     }
 }
 
-rootProject.name = "offgridblocks"
+rootProject.name = 'offgridblocks'
+include 'fabric', 'neoforge'

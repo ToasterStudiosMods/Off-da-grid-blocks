@@ -1,59 +1,46 @@
 plugins {
-    id 'fabric-loom' version '1.7-SNAPSHOT'
-    id 'maven-publish'
+    id 'net.fabricmc.fabric-loom' version '1.20.1' apply false
+    id 'net.neoforged.moddev' version '2.0.151' apply false
 }
 
-version = project.mod_version
-group = project.maven_group
+// Pinned dependency versions for the Minecraft release being built live in versions/<mc>.properties
+def versionFile = file("versions/${mc}.properties")
+if (!versionFile.exists()) throw new GradleException("No versions/${mc}.properties for -Pmc=${mc}")
+def props = new Properties()
+versionFile.withInputStream { props.load(it) }
 
-base {
-    archivesName = project.archives_base_name
-}
+subprojects {
+    apply plugin: 'java'
 
-repositories {
-    // No extra repositories needed beyond what Loom adds.
-}
+    props.each { k, v -> ext.set(k, v) }
 
-dependencies {
-    minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-}
+    group = rootProject.maven_group
+    version = "${rootProject.mod_version}+mc${mc}"
+    base { archivesName = "${rootProject.archives_base_name}-${project.name}" }
 
-processResources {
-    inputs.property "version", project.version
+    java { toolchain.languageVersion = JavaLanguageVersion.of(25) }
 
-    filesMatching("fabric.mod.json") {
-        expand "version": project.version
-    }
-}
-
-tasks.withType(JavaCompile).configureEach {
-    it.options.release = 21
-}
-
-java {
-    withSourcesJar()
-    sourceCompatibility = JavaVersion.VERSION_21
-    targetCompatibility = JavaVersion.VERSION_21
-}
-
-jar {
-    from("LICENSE") {
-        rename { "${it}_${project.archives_base_name}" }
-    }
-}
-
-publishing {
-    publications {
-        create("mavenJava", MavenPublication) {
-            artifactId = project.archives_base_name
-            from components.java
-        }
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 25
+        options.compilerArgs << '-Xmaxerrs' << '1000'
     }
 
-    repositories {
-        // empty — publish locally only
+    // The mod itself lives in common/ and is compiled straight into each loader's jar.
+    sourceSets.main {
+        java.srcDir rootProject.file('common/src/main/java')
+        resources.srcDir rootProject.file('common/src/main/resources')
     }
+
+    processResources {
+        def tokens = [
+            version              : project.version.toString(),
+            fabric_mc_range      : props.fabric_minecraft_range,
+            neoforge_mc_range    : props.neoforge_minecraft_range
+        ]
+        inputs.properties tokens
+        filesMatching(['fabric.mod.json', 'META-INF/neoforge.mods.toml']) { expand tokens }
+    }
+
+    jar { from(rootProject.file('LICENSE.md')) }
 }
