@@ -1,0 +1,16 @@
+// Test-only: drives a real client and measures the mod. Runs next to the real jar; never published.
+plugins {
+    id 'fabric-loom'
+}
+
+version = rootProject.version
+base { archivesName = 'offgridblocks-autotest' }
+
+dependencies {
+    minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+    mappings "net.fabricmc:yarn:${rootProject.yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+    compileOnly(project(path: ':', configuration: 'namedElements')) { transitive = false }
+}
+
+tasks.withType(JavaCompile).configureEach { options.release = 21; options.encoding = 'UTF-8' }

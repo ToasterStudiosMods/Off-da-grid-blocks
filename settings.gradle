@@ -10,3 +10,6 @@ pluginManagement {
 }
 
 rootProject.name = "offgridblocks"
+
+// Test-only mod that plays the game by script. Not part of the released jar.
+include "autotest"
