@@ -29,7 +29,8 @@ public final class TiltedCollisions {
         Box box = entity.getBoundingBox();
         if (movement.lengthSquared() == 0 || box.getAverageSideLength() < 1.0e-7) return null;
         double step = entity.getStepHeight();
-        double across = Math.hypot(movement.x, movement.z);
+        // Falling onto a steep face pushes sideways by up to 0.58 of the fall (the tangent of 30 degrees).
+        double across = Math.hypot(movement.x, movement.z) + Math.max(0, -movement.y) * 0.6;
         Box region = box.stretch(movement).expand(across, 0, across)
                 .stretch(0, step, 0)
                 .stretch(0, -Math.min(step, across * 1.75), 0)

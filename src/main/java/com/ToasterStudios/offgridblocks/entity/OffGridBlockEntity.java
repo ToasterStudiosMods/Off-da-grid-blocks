@@ -701,8 +701,11 @@ public class OffGridBlockEntity extends Entity {
     }
 
     private static boolean isMovable(OffGridBlockEntity e) {
-        return e.getRepresentedState().getPistonBehavior() != net.minecraft.block.piston.PistonBehavior.BLOCK
-                && !e.isPistonHead;
+        BlockState s = e.getRepresentedState();
+        // PistonBlock.isMovable names these four itself; their own piston behaviour says "normal".
+        if (s.isOf(Blocks.OBSIDIAN) || s.isOf(Blocks.CRYING_OBSIDIAN) || s.isOf(Blocks.RESPAWN_ANCHOR)
+                || s.isOf(Blocks.REINFORCED_DEEPSLATE)) return false;
+        return s.getPistonBehavior() != net.minecraft.block.piston.PistonBehavior.BLOCK && !e.isPistonHead;
     }
 
     private static boolean isSticky(BlockState s) {
@@ -929,7 +932,7 @@ public class OffGridBlockEntity extends Entity {
                     : this.isPistonHead || getRepresentedState().getBlock() instanceof PistonBlock
                     ? OffGridPlacement.faceAlong(lookVector(this.placementYaw, this.placementPitch))
                     : OffGridPlacement.lookRotation(this.placementYaw, this.placementPitch);
-            Box model = BlockShapes.bounds(getRepresentedState());
+            Box model = BlockShapes.boundsBeforeTilt(getRepresentedState());
             setTilt(rotation, model.getCenter(), model.getLengthY());
             this.bedHalfNeedsTilt = this.displayUuid == null && getRepresentedState().getBlock() instanceof BedBlock;
         }

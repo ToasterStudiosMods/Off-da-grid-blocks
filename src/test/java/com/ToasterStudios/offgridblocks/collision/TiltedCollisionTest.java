@@ -205,6 +205,80 @@ class TiltedCollisionTest {
     }
 
     @Test
+    void slidesDownSteepFacesInsteadOfHangingOnThem() {
+        for (double angle : new double[]{62, 70, 80, 87}) {
+            for (double push : new double[]{0, 0.1}) {
+                List<MoveSolver.Placed> ramp = ramp(angle);
+                double[] box = at(0, 4, 4 / Math.tan(Math.toRadians(angle)) - 0.35);
+                double vy = 0;
+                int ticks = 0;
+                while (box[1] > 1e-6 && ticks++ < 60) {
+                    vy = (vy - 0.08) * 0.98;
+                    double[] m = MoveSolver.solve(box, 0, vy, push, 0.6, false, floor(0), ramp);
+                    apply(box, m);
+                    if (box[1] > 1e-6) assertEquals(vy, m[1], 0, "caught on a " + angle + " degree face at height " + box[1]);
+                    assertFalse(overlaps(ramp, box));
+                    // The server replays the client's move from the same place, and has to get the same answer.
+                    double[] was = box.clone();
+                    for (int i = 0; i < 6; i++) was[i] -= m[i % 3];
+                    double[] again = MoveSolver.solve(was, m[0], m[1], m[2], 0.6, false, floor(0), ramp);
+                    assertArrayEquals(m, again, 1e-3, "server disagrees on a " + angle + " degree face");
+                }
+                assertTrue(ticks < 40, "took too long to come down a " + angle + " degree face");
+            }
+        }
+    }
+
+    @Test
+    void cannotHopUpSteepFaces() {
+        for (double angle : new double[]{62, 70, 80, 87}) {
+            List<MoveSolver.Placed> ramp = ramp(angle);
+            double[] box = at(0, 0, -1.5);
+            double vy = 0, top = 0;
+            boolean ground = true;
+            for (int t = 0; t < 400; t++) {
+                vy = ground ? 0.42 : (vy - 0.08) * 0.98;
+                double[] m = MoveSolver.solve(box, 0, vy, 0.2, 0.6, ground, floor(0), ramp);
+                ground = vy < 0 && m[1] != vy;
+                if (m[1] != vy) vy = 0;
+                apply(box, m);
+                top = Math.max(top, box[1]);
+            }
+            assertTrue(top < 1.3, "hopped " + top + " blocks up a " + angle + " degree face");
+        }
+    }
+
+    @Test
+    void restsInANarrowGapBetweenSteepFaces() {
+        List<MoveSolver.Placed> gap = new ArrayList<>(ramp(70));
+        Quaterniond q = new Quaterniond().rotateX(Math.toRadians(70));
+        Vector3d c = q.transform(new Vector3d(0, 1, 0));
+        gap.add(new MoveSolver.Placed(TiltedShape.of(
+                List.<double[]>of(new double[]{-5, 0, -50, 5, 1, 50}), q, -c.x, -c.y, -c.z), 0, 0, 0));
+        double[] box = at(0, 3, 0);
+        double vy = 0;
+        int grounded = 0;
+        for (int t = 0; t < 100; t++) {
+            vy = (vy - 0.08) * 0.98;
+            double[] m = MoveSolver.solve(box, 0, vy, 0, 0.6, false, EMPTY, gap);
+            boolean ground = m[1] != vy;
+            if (ground) vy = 0;
+            if (t >= 60 && ground) grounded++;
+            apply(box, m);
+            assertFalse(overlaps(gap, box));
+        }
+        assertEquals(40, grounded, "has to count as standing, or a player stuck here could never jump out");
+    }
+
+    private static boolean overlaps(List<MoveSolver.Placed> blocks, double[] b) {
+        for (MoveSolver.Placed p : blocks) {
+            if (p.shape().intersects((b[0] + b[3]) / 2 - p.x(), (b[1] + b[4]) / 2 - p.y(), (b[2] + b[5]) / 2 - p.z(),
+                    (b[3] - b[0]) / 2, (b[4] - b[1]) / 2, (b[5] - b[2]) / 2)) return true;
+        }
+        return false;
+    }
+
+    @Test
     void slidesAlongDiagonalWalls() {
         Quaterniond q = new Quaterniond().rotateY(Math.toRadians(30));
         List<MoveSolver.Placed> wall = List.of(new MoveSolver.Placed(

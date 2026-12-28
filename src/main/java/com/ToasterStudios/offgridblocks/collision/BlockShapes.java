@@ -50,6 +50,25 @@ public final class BlockShapes {
     private static VoxelShape withoutOffset(BlockState state, VoxelShape shape) {
         if (!state.hasModelOffset() || shape.isEmpty()) return shape;
         Vec3d offset = state.getModelOffset(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
-        return shape.offset(-offset.x, -offset.y, -offset.z);
+        return followsOffset(state) ? shape.offset(-offset.x, -offset.y, -offset.z) : shape;
+    }
+
+    /** Tall plants and grass are drawn nudged but keep a centred shape, so see whether the shape really moves. */
+    private static boolean followsOffset(BlockState state) {
+        VoxelShape here = state.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+        if (here.isEmpty()) return false;
+        for (int i = 1; i < 16; i++) {
+            BlockPos other = new BlockPos(i, 0, i * 3);
+            if (state.getModelOffset(EmptyBlockView.INSTANCE, other).squaredDistanceTo(state.getModelOffset(EmptyBlockView.INSTANCE, BlockPos.ORIGIN)) < 1.0e-4) continue;
+            VoxelShape there = state.getOutlineShape(EmptyBlockView.INSTANCE, other);
+            return !there.isEmpty() && there.getBoundingBox().getCenter().squaredDistanceTo(here.getBoundingBox().getCenter()) > 1.0e-6;
+        }
+        return false;
+    }
+
+    /** The box versions up to 2.0.0 turned a block about, nudge included. Needed to line up with their drawings. */
+    public static Box boundsBeforeTilt(BlockState state) {
+        VoxelShape shape = state.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+        return shape.isEmpty() ? new Box(0, 0, 0, 1, 1, 1) : shape.getBoundingBox();
     }
 }

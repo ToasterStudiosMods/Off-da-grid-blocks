@@ -43,6 +43,17 @@ public final class MoveSolver {
     private double[] solve(double[] start, double mx, double my, double mz, double stepHeight, boolean onGround) {
         double[] box = start.clone();
         double y = moveAxis(box, 1, my);
+        double aside = 0, asideZ = 0;
+        if (my < 0 && y != my && contact.hit && contact.ny < WALKABLE) {
+            double[] slid = slideDown(box, y - my, mx, mz);
+            aside = slid[0];
+            asideZ = slid[2];
+            y += slid[1];
+            // Exactly the fall asked for, or the game takes the rounding error for a landing.
+            if (Math.abs(y - my) < TINY) y = my;
+            mx = slid[3];
+            mz = slid[4];
+        }
         boolean landed = my < 0 && y != my;
         double[] flat = horizontal(box, mx, mz);
         double x = flat[0], z = flat[1];
@@ -53,7 +64,8 @@ public final class MoveSolver {
         if (blocked && stepHeight > 0 && (landed || onGround)) {
             double[] raised = start.clone();
             double base = landed ? y : 0;
-            offset(raised, 0, base, 0);
+            if (landed) offset(raised, aside, base, asideZ);
+            else offset(raised, 0, base, 0);
             double up = moveAxis(raised, 1, stepHeight);
             double[] stepped = horizontal(raised, mx, mz);
             double down = up > 0 ? moveAxis(raised, 1, -up) : 0;
@@ -62,6 +74,7 @@ public final class MoveSolver {
                 x = stepped[0];
                 z = stepped[1];
                 y = base + up + down;
+                if (!landed) aside = asideZ = 0;
                 box = raised;
                 blocked = x != mx || z != mz;
                 hitTiltedWall = wall.hit;
@@ -93,7 +106,47 @@ public final class MoveSolver {
                 if (contact.hit && down < 0 && contact.ny >= WALKABLE && contact.ny < 0.99999) y += down;
             }
         }
-        return new double[]{x, y, z};
+        return new double[]{x + aside, y, z + asideZ};
+    }
+
+    /**
+     * The rest of a fall that met a face too steep to stand on: down along the face instead of hanging
+     * on it. Ends early, which counts as landing, on something flat enough or wedged between two faces.
+     *
+     * @param fall how much further down to go, positive
+     * @return the x, y and z moved, then what is left of the wanted x and z. Movement away from the
+     *         face is used for getting out of its way first, so replaying a move gives the same move.
+     */
+    private double[] slideDown(double[] box, double fall, double mx, double mz) {
+        double[] out = {0, 0, 0, mx, mz};
+        for (int i = 0; i < 4 && fall > TINY && contact.hit && contact.ny < WALKABLE; i++) {
+            double flat = Math.hypot(contact.nx, contact.nz);
+            double awayX = contact.nx / flat, awayZ = contact.nz / flat;
+            double away = fall * contact.ny / flat;
+            contact.reset();
+            sweep(box, awayX * away, -fall, awayZ * away);
+            double time = contact.time;
+            double wantX = awayX * away * time, wantY = -fall * time, wantZ = awayZ * away * time;
+            double[] moved = box.clone();
+            double y = world.clip(1, moved, wantY);
+            offset(moved, 0, y, 0);
+            double x = world.clip(0, moved, wantX);
+            offset(moved, x, 0, 0);
+            double z = world.clip(2, moved, wantZ);
+            offset(moved, 0, 0, z);
+            boolean clipped = x != wantX || y != wantY || z != wantZ;
+            if (clipped && intersects(moved)) break;
+            System.arraycopy(moved, 0, box, 0, 6);
+            out[0] += x;
+            out[1] += y;
+            out[2] += z;
+            double used = Math.min(Math.max(out[3] * awayX + out[4] * awayZ, 0), away * time);
+            out[3] -= used * awayX;
+            out[4] -= used * awayZ;
+            fall += y;
+            if (clipped) break;
+        }
+        return out;
     }
 
     /** Both horizontal axes, longer one first like vanilla. Leaves the last tilted wall in {@link #wall}. */
