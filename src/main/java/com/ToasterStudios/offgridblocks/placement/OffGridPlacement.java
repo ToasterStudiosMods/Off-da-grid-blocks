@@ -1,9 +1,11 @@
 package com.ToasterStudios.offgridblocks.placement;
 
+import com.ToasterStudios.offgridblocks.collision.BlockShapes;
 import com.ToasterStudios.offgridblocks.entity.ModEntities;
 import com.ToasterStudios.offgridblocks.entity.OffGridBlockEntity;
 import com.ToasterStudios.offgridblocks.mixin.BlockDisplayEntityAccessor;
 import com.ToasterStudios.offgridblocks.mixin.DisplayEntityAccessor;
+import net.minecraft.block.AnvilBlock;
 import net.minecraft.block.BedBlock;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.DoorBlock;
@@ -21,8 +23,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.shape.VoxelShape;
-import net.minecraft.world.BlockView;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -34,8 +35,8 @@ import java.util.UUID;
  * Spawns a paired {@link DisplayEntity.BlockDisplayEntity} (visual) and
  * {@link OffGridBlockEntity} (collision) representing one off-grid placement.
  *
- * Sizing uses the actual block's outline AABB so slabs, fences, carpets, etc.
- * get a hitbox that matches what the player sees, not a default 1×1×1.
+ * Both get the same rotation about the middle of the block's shape, so the hitbox is always exactly
+ * what the player sees.
  *
  * Multi-block blocks (doors, beds, tall plants) spawn two paired off-grid blocks
  * so the visual and hitbox are both correct.
@@ -57,12 +58,20 @@ public final class OffGridPlacement {
     // a duplicate and must be rejected — otherwise we stack two beds/blocks offset from each other.
     private static final Map<UUID, Long> lastPlaceTick = new HashMap<>();
 
+    /** The rotation given to (almost) every block: it faces wherever the player is looking. */
+    public static Quaternionf lookRotation(float yaw, float pitch) {
+        return new Quaternionf()
+                .rotateY((float) Math.toRadians(-yaw))
+                .rotateX((float) Math.toRadians(pitch));
+    }
+
     /**
-     * Place the given block centered on (X/Z, perpendicular to the face) and flush against the clicked face.
-     * Returns true if at least one off-grid entity pair was spawned.
+     * Place the given block centered on the clicked point and flush against the surface there.
+     * {@code normal} is the direction that surface really faces, which can be any angle when it belongs
+     * to another off-grid block. Returns true if at least one off-grid entity pair was spawned.
      */
     public static boolean place(ServerWorld world, PlayerEntity player,
-                                BlockState state, Vec3d hit, Direction face) {
+                                BlockState state, Vec3d hit, Vec3d normal) {
         // Reject duplicate placements from the same player within a few ticks. A single right-click
         // can route here twice (block raycast + entity raycast) on the same OR consecutive ticks;
         // the window absorbs both. Vanilla hold-to-place repeats every ~4 ticks, so this doesn't
@@ -77,38 +86,36 @@ public final class OffGridPlacement {
         float yaw = player.getYaw();
         float pitch = player.getPitch();
 
-        // Free yaw/pitch tilt — the off-grid "rotation" applied to (almost) every block.
-        Quaternionf freeRot = new Quaternionf()
-                .rotateY((float) Math.toRadians(-yaw))
-                .rotateX((float) Math.toRadians(pitch));
+        Quaternionf freeRot = lookRotation(yaw, pitch);
 
         // Multi-block blocks (door, tall plant): two stacked halves, both tilted by the same freeRot
         // (rotation is never removed). The upper half is offset by the rotated +Y vector so it tracks.
         if (state.getBlock() instanceof DoorBlock) {
             BlockState lower = state.with(DoorBlock.HALF, DoubleBlockHalf.LOWER);
             BlockState upper = state.with(DoorBlock.HALF, DoubleBlockHalf.UPPER);
-            return placePair(world, lower, upper, hit, face, freeRot, yaw, pitch, new Vec3d(0, 1, 0));
+            return placePair(world, lower, upper, hit, normal, freeRot, yaw, pitch, new Vec3d(0, 1, 0));
         }
         if (state.getBlock() instanceof TallPlantBlock) {
             BlockState lower = state.with(TallPlantBlock.HALF, DoubleBlockHalf.LOWER);
             BlockState upper = state.with(TallPlantBlock.HALF, DoubleBlockHalf.UPPER);
-            return placePair(world, lower, upper, hit, face, freeRot, yaw, pitch, new Vec3d(0, 1, 0));
+            return placePair(world, lower, upper, hit, normal, freeRot, yaw, pitch, new Vec3d(0, 1, 0));
         }
         if (state.getBlock() instanceof BedBlock) {
             // A bed BlockDisplay renders the COMPLETE 2-block bed, so ONE display is the whole visual
             // (two displays = two overlapping beds). Keep ROTATION via the free quaternion, and add a
             // SECOND collision-only hitbox so the whole bed is solid, not just one block.
-            BlockState bedState = state.with(BedBlock.PART, BedPart.FOOT).with(BedBlock.FACING, Direction.NORTH);
-            OffGridBlockEntity end1 = placeOneAndReturn(world, bedState, hit, face, freeRot, yaw, pitch);
+            BlockState foot = state.with(BedBlock.PART, BedPart.FOOT).with(BedBlock.FACING, Direction.NORTH);
+            BlockState head = foot.with(BedBlock.PART, BedPart.HEAD);
+            Vec3d center = centerAgainst(foot, hit, normal);
+            OffGridBlockEntity end1 = placeAt(world, foot, center, freeRot, yaw, pitch);
             if (end1 == null) return false;
 
-            // The bed's length runs along its FACING axis (NORTH ref = (0,0,-1)); the second block is
-            // one step along that axis, rotated by the same tilt so it tracks the visual.
-            Vector3f len = new Vector3f(0f, 0f, -1f);
-            freeRot.transform(len);
-            Vec3d hit2 = hit.add(len.x, len.y, len.z);
-            OffGridBlockEntity end2 = spawnCollisionOnly(world, bedState, hit2, face);
+            // The other half is one step along the way the bed points, turned with it.
+            OffGridBlockEntity end2 = spawnHitboxOnly(world, head,
+                    besideInModel(foot, head, new Vec3d(0, 0, -1), center, freeRot), freeRot);
             if (end2 != null) {
+                end2.setPlacementRotation(yaw, pitch);
+                world.spawnEntity(end2);
                 end1.setSiblingUuid(end2.getUuid());
                 end2.setSiblingUuid(end1.getUuid());
             }
@@ -118,13 +125,13 @@ public final class OffGridPlacement {
         // Pistons: orient the model so its FACE points along the look vector (head reuses this).
         if (state.getBlock() instanceof net.minecraft.block.PistonBlock) {
             state = state.with(Properties.FACING, Direction.NORTH);
-            OffGridBlockEntity pistonE = placeOneAndReturn(world, state, hit, face,
+            OffGridBlockEntity pistonE = placeAt(world, state, centerAgainst(state, hit, normal),
                     faceAlong(player.getRotationVector()), yaw, pitch);
             if (pistonE == null) return false;
             // Drop a solid "sensor" into the redstone mirror at the piston's grid cell so wire /
             // components leading to it can power it (isPistonPowered reads this, minus the head side).
             BlockPos gridCell = BlockPos.ofFloored(
-                    pistonE.getX(), pistonE.getBoundingBox().getCenter().y, pistonE.getZ());
+                    pistonE.getX(), pistonE.getBlockCenter().y, pistonE.getZ());
             BlockPos sensor = ShadowBlockArea.allocateMirror(world,
                     net.minecraft.block.Blocks.SMOOTH_STONE.getDefaultState(), gridCell);
             pistonE.setPistonSensorPos(sensor);
@@ -145,19 +152,19 @@ public final class OffGridPlacement {
         // Everything else — full cubes AND directional blocks (furnace, dispenser, logs, stairs,
         // etc.) — gets the free tilt. Directional blocks keep their default facing property and
         // simply render rotated by the quaternion.
-        return placeOne(world, state, hit, face, freeRot, yaw, pitch);
+        return placeOne(world, state, hit, normal, freeRot, yaw, pitch);
     }
 
+    /** Place two halves of one block. {@code step} is where the second sits from the first, before turning. */
     private static boolean placePair(ServerWorld world, BlockState first, BlockState second,
-                                     Vec3d hit, Direction face, Quaternionf rotation,
-                                     float yaw, float pitch, Vec3d secondLocalOffset) {
-        OffGridBlockEntity firstHalf = placeOneAndReturn(world, first, hit, face, rotation, yaw, pitch);
+                                     Vec3d hit, Vec3d normal, Quaternionf rotation,
+                                     float yaw, float pitch, Vec3d step) {
+        Vec3d center = centerAgainst(first, hit, normal);
+        OffGridBlockEntity firstHalf = placeAt(world, first, center, rotation, yaw, pitch);
         if (firstHalf == null) return false;
 
-        Vector3f offset = new Vector3f((float) secondLocalOffset.x, (float) secondLocalOffset.y, (float) secondLocalOffset.z);
-        rotation.transform(offset);
-        Vec3d secondHit = hit.add(offset.x, offset.y, offset.z);
-        OffGridBlockEntity secondHalf = placeOneAndReturn(world, second, secondHit, face, rotation, yaw, pitch);
+        OffGridBlockEntity secondHalf = placeAt(world, second,
+                besideInModel(first, second, step, center, rotation), rotation, yaw, pitch);
         if (secondHalf == null) {
             // Roll back the first half if we can't place the pair.
             firstHalf.discardWithDisplay();
@@ -170,118 +177,87 @@ public final class OffGridPlacement {
         return true;
     }
 
+    /** The middle of a second block sitting {@code step} from the first, when both are turned together. */
+    private static Vec3d besideInModel(BlockState first, BlockState second, Vec3d step, Vec3d firstCenter, Quaternionf rotation) {
+        Vec3d between = step.add(BlockShapes.bounds(second).getCenter()).subtract(BlockShapes.bounds(first).getCenter());
+        Vector3f turned = rotation.transform(between.toVector3f());
+        return firstCenter.add(turned.x, turned.y, turned.z);
+    }
+
+    /**
+     * Where the middle of the block goes: pushed out from the surface by half the block, so the clicked
+     * side sits flush at the hit point, and centered on the hit point in the other two directions.
+     */
+    private static Vec3d centerAgainst(BlockState state, Vec3d hit, Vec3d normal) {
+        Box model = BlockShapes.bounds(state);
+        double nx = Math.abs(normal.x), ny = Math.abs(normal.y), nz = Math.abs(normal.z);
+        double size = nx > ny && nx > nz ? model.getLengthX() : ny >= nz ? model.getLengthY() : model.getLengthZ();
+        return hit.add(normal.multiply(size * 0.5));
+    }
+
     private static boolean placeOne(ServerWorld world, BlockState state,
-                                    Vec3d hit, Direction face, Quaternionf rotation,
+                                    Vec3d hit, Vec3d normal, Quaternionf rotation,
                                     float yaw, float pitch) {
-        return placeOneAndReturn(world, state, hit, face, rotation, yaw, pitch) != null;
+        return placeAt(world, state, centerAgainst(state, hit, normal), rotation, yaw, pitch) != null;
     }
 
     /** Spawn a non-solid portal block (display + walk-through entity) centered at (cx,cy,cz). */
     public static void spawnPortalBlock(ServerWorld world, BlockState state, double cx, double cy, double cz) {
-        Box mb = getModelAabb(state, world);
-        double lcx = (mb.minX + mb.maxX) * 0.5, lcy = (mb.minY + mb.maxY) * 0.5, lcz = (mb.minZ + mb.maxZ) * 0.5;
-        double sy = mb.maxY - mb.minY;
-
-        DisplayEntity.BlockDisplayEntity display = EntityType.BLOCK_DISPLAY.create(world);
-        if (display == null) return;
-        display.setPosition(cx - lcx, cy - lcy, cz - lcz);
-        AffineTransformation t = new AffineTransformation(
-                new Vector3f(), new Quaternionf(), new Vector3f(1, 1, 1), new Quaternionf());
-        ((DisplayEntityAccessor) display).offgridblocks$setTransformation(t);
-        ((BlockDisplayEntityAccessor) display).offgridblocks$setBlockState(state);
-        world.spawnEntity(display);
-
-        OffGridBlockEntity e = ModEntities.OFF_GRID_BLOCK.create(world);
-        if (e == null) { display.discard(); return; }
-        e.setPosition(cx, cy - sy * 0.5, cz);
-        e.setRepresentedState(state);
-        e.setDisplayUuid(display.getUuid());
+        OffGridBlockEntity e = spawnPair(world, state, new Vec3d(cx, cy, cz), new Quaternionf());
+        if (e == null) return;
         e.markAsPortal();
         world.spawnEntity(e);
     }
 
-    /** Spawn a collision-only off-grid hitbox (no BlockDisplay, no shadow) sized to {@code state}. */
-    private static OffGridBlockEntity spawnCollisionOnly(ServerWorld world, BlockState state, Vec3d hit, Direction face) {
-        Box modelBox = getModelAabb(state, world);
-        double sy = modelBox.maxY - modelBox.minY;
-        double centerX = hit.x + face.getOffsetX() * 0.5 * (modelBox.maxX - modelBox.minX);
-        double centerY = hit.y + face.getOffsetY() * 0.5 * sy;
-        double centerZ = hit.z + face.getOffsetZ() * 0.5 * (modelBox.maxZ - modelBox.minZ);
-
-        OffGridBlockEntity existing = findExisting(world, state, centerX, centerY, centerZ);
-        if (existing != null) return existing;
-
+    /** Make (but not add) the solid entity, with the middle of the block's shape at {@code center} and turned about it. */
+    private static @Nullable OffGridBlockEntity spawnHitboxOnly(ServerWorld world, BlockState state, Vec3d center, Quaternionf rotation) {
         OffGridBlockEntity hitbox = ModEntities.OFF_GRID_BLOCK.create(world);
         if (hitbox == null) return null;
-        hitbox.setPosition(centerX, centerY - sy * 0.5, centerZ);
+        Box model = BlockShapes.bounds(state);
+        hitbox.setPosition(center.x, center.y - model.getLengthY() * 0.5, center.z);
         hitbox.setRepresentedState(state);
-        world.spawnEntity(hitbox);
+        hitbox.setTilt(rotation, model.getCenter(), model.getLengthY());
         return hitbox;
     }
 
-    private static OffGridBlockEntity placeOneAndReturn(ServerWorld world, BlockState state,
-                                                       Vec3d hit, Direction face, Quaternionf rotation,
-                                                       float yaw, float pitch) {
-        Box modelBox = getModelAabb(state, world);
+    /** Add the display and make (but not add) the matching solid entity, both in the same place at the same angle. */
+    private static @Nullable OffGridBlockEntity spawnPair(ServerWorld world, BlockState state, Vec3d center, Quaternionf rotation) {
+        DisplayEntity.BlockDisplayEntity display = EntityType.BLOCK_DISPLAY.create(world);
+        OffGridBlockEntity hitbox = spawnHitboxOnly(world, state, center, rotation);
+        if (display == null || hitbox == null) return null;
 
-        double sx = modelBox.maxX - modelBox.minX;
-        double sy = modelBox.maxY - modelBox.minY;
-        double sz = modelBox.maxZ - modelBox.minZ;
-        double localCx = (modelBox.minX + modelBox.maxX) * 0.5;
-        double localCy = (modelBox.minY + modelBox.maxY) * 0.5;
-        double localCz = (modelBox.minZ + modelBox.maxZ) * 0.5;
+        Vec3d pivot = BlockShapes.bounds(state).getCenter();
+        Vector3f local = pivot.toVector3f();
+        Vector3f translation = new Vector3f(local).sub(rotation.transform(new Vector3f(local)));
+        display.setPosition(center.x - pivot.x, center.y - pivot.y, center.z - pivot.z);
+        ((DisplayEntityAccessor) display).offgridblocks$setTransformation(new AffineTransformation(
+                translation, new Quaternionf(rotation), new Vector3f(1f, 1f, 1f), new Quaternionf()));
+        ((BlockDisplayEntityAccessor) display).offgridblocks$setBlockState(state);
+        world.spawnEntity(display);
+        hitbox.setDisplayUuid(display.getUuid());
+        return hitbox;
+    }
 
-        // World-space block CENTER. For the face axis, push outward by half the block's extent
-        // (so the block's clicked-side face sits flush at hit). For perpendicular axes, center on hit.
-        double centerX = hit.x + face.getOffsetX() * 0.5 * sx;
-        double centerY = hit.y + face.getOffsetY() * 0.5 * sy;
-        double centerZ = hit.z + face.getOffsetZ() * 0.5 * sz;
+    private static @Nullable OffGridBlockEntity placeAt(ServerWorld world, BlockState state, Vec3d center,
+                                                        Quaternionf rotation, float yaw, float pitch) {
+        double centerX = center.x, centerY = center.y, centerZ = center.z;
 
         // Dedup: if an identical off-grid block already sits essentially here, reuse it instead of
         // spawning a duplicate. Protects against double-fired placement (which was stacking two beds).
         OffGridBlockEntity existing = findExisting(world, state, centerX, centerY, centerZ);
         if (existing != null) return existing;
 
-        double displayX = centerX - localCx;
-        double displayY = centerY - localCy;
-        double displayZ = centerZ - localCz;
-
-        DisplayEntity.BlockDisplayEntity display = EntityType.BLOCK_DISPLAY.create(world);
-        if (display == null) return null;
-        display.setPosition(displayX, displayY, displayZ);
-
-        Vector3f localCenterV = new Vector3f((float) localCx, (float) localCy, (float) localCz);
-        Vector3f rotatedCenter = new Vector3f(localCenterV);
-        rotation.transform(rotatedCenter);
-        Vector3f translation = new Vector3f(localCenterV).sub(rotatedCenter);
-
-        AffineTransformation transformation = new AffineTransformation(
-                translation,
-                new Quaternionf(rotation),
-                new Vector3f(1f, 1f, 1f),
-                new Quaternionf()
-        );
-        ((DisplayEntityAccessor) display).offgridblocks$setTransformation(transformation);
-        ((BlockDisplayEntityAccessor) display).offgridblocks$setBlockState(state);
-        world.spawnEntity(display);
-
-        OffGridBlockEntity hitbox = ModEntities.OFF_GRID_BLOCK.create(world);
-        if (hitbox == null) {
-            display.discard();
-            return null;
-        }
-        hitbox.setPosition(centerX, centerY - sy * 0.5, centerZ);
-        hitbox.setRepresentedState(state);
-        hitbox.setDisplayUuid(display.getUuid());
+        OffGridBlockEntity hitbox = spawnPair(world, state, center, rotation);
+        if (hitbox == null) return null;
         hitbox.setPlacementRotation(yaw, pitch);
 
         // Skip the shadow block for:
         //  - Pistons: driven entirely by our own tick logic; a shadow would sync extended=false back.
-        //  - Falling blocks (sand, gravel, concrete powder, anvil): the shadow copy would fall in the
-        //    open shadow region, become air, and make the off-grid copy delete itself.
-        // Neither needs a BlockEntity / interaction, so neither needs a shadow.
+        //  - Falling blocks (sand, gravel, concrete powder): nothing to interact with, and the copy could fall.
+        //    Anvils do need one, or their screen closes at once; the support under each slot holds them up.
+        //  - Beds: sleeping is handled directly.
         boolean skipShadow = state.getBlock() instanceof net.minecraft.block.PistonBlock
-                || state.getBlock() instanceof net.minecraft.block.FallingBlock
+                || (state.getBlock() instanceof net.minecraft.block.FallingBlock && !(state.getBlock() instanceof AnvilBlock))
                 || state.getBlock() instanceof BedBlock; // bed sleep is handled directly, no shadow needed
         if (!skipShadow) {
             BlockPos shadowPos;
@@ -356,31 +332,8 @@ public final class OffGridPlacement {
                                                    double cx, double cy, double cz,
                                                    Quaternionf rotation,
                                                    float motionYaw, float motionPitch) {
-        Box modelBox = getModelAabb(state, world);
-        double sy = modelBox.maxY - modelBox.minY;
-        double localCx = (modelBox.minX + modelBox.maxX) * 0.5;
-        double localCy = (modelBox.minY + modelBox.maxY) * 0.5;
-        double localCz = (modelBox.minZ + modelBox.maxZ) * 0.5;
-
-        DisplayEntity.BlockDisplayEntity display = EntityType.BLOCK_DISPLAY.create(world);
-        if (display == null) return null;
-        display.setPosition(cx - localCx, cy - localCy, cz - localCz);
-
-        Vector3f localCenterV = new Vector3f((float) localCx, (float) localCy, (float) localCz);
-        Vector3f rotatedCenter = new Vector3f(localCenterV);
-        rotation.transform(rotatedCenter);
-        Vector3f translation = new Vector3f(localCenterV).sub(rotatedCenter);
-        AffineTransformation transformation = new AffineTransformation(
-                translation, new Quaternionf(rotation), new Vector3f(1, 1, 1), new Quaternionf());
-        ((DisplayEntityAccessor) display).offgridblocks$setTransformation(transformation);
-        ((BlockDisplayEntityAccessor) display).offgridblocks$setBlockState(state);
-        world.spawnEntity(display);
-
-        OffGridBlockEntity entity = ModEntities.OFF_GRID_BLOCK.create(world);
-        if (entity == null) { display.discard(); return null; }
-        entity.setPosition(cx, cy - sy * 0.5, cz);
-        entity.setRepresentedState(state);
-        entity.setDisplayUuid(display.getUuid());
+        OffGridBlockEntity entity = spawnPair(world, state, new Vec3d(cx, cy, cz), rotation);
+        if (entity == null) return null;
         entity.setPlacementRotation(motionYaw, motionPitch);
         world.spawnEntity(entity);
         return entity;
@@ -395,47 +348,13 @@ public final class OffGridPlacement {
                                                    double cx, double cy, double cz) {
         double eps = 0.3;
         Box around = new Box(cx - eps, cy - eps, cz - eps, cx + eps, cy + eps, cz + eps);
-        for (OffGridBlockEntity e : world.getEntitiesByClass(OffGridBlockEntity.class, around, ent -> true)) {
+        for (OffGridBlockEntity e : OffGridBlockEntity.find(world, around, ent -> true)) {
             if (!e.getRepresentedState().isOf(state.getBlock())) continue;
-            Box b = e.getBoundingBox();
-            double ex = (b.minX + b.maxX) * 0.5;
-            double ey = (b.minY + b.maxY) * 0.5;
-            double ez = (b.minZ + b.maxZ) * 0.5;
-            if (Math.abs(ex - cx) < eps && Math.abs(ey - cy) < eps && Math.abs(ez - cz) < eps) {
+            Vec3d c = e.getBlockCenter();
+            if (Math.abs(c.x - cx) < eps && Math.abs(c.y - cy) < eps && Math.abs(c.z - cz) < eps) {
                 return e;
             }
         }
         return null;
-    }
-
-    /**
-     * Determine which face of an axis-aligned box was hit (used when stacking onto an existing off-grid block).
-     */
-    public static Direction faceFromHit(Vec3d hit, Box box) {
-        double eps = 1.0e-3;
-        if (Math.abs(hit.x - box.minX) < eps) return Direction.WEST;
-        if (Math.abs(hit.x - box.maxX) < eps) return Direction.EAST;
-        if (Math.abs(hit.y - box.minY) < eps) return Direction.DOWN;
-        if (Math.abs(hit.y - box.maxY) < eps) return Direction.UP;
-        if (Math.abs(hit.z - box.minZ) < eps) return Direction.NORTH;
-        if (Math.abs(hit.z - box.maxZ) < eps) return Direction.SOUTH;
-
-        double cx = (box.minX + box.maxX) * 0.5;
-        double cy = (box.minY + box.maxY) * 0.5;
-        double cz = (box.minZ + box.maxZ) * 0.5;
-        double dx = hit.x - cx, dy = hit.y - cy, dz = hit.z - cz;
-        double ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
-        if (ax >= ay && ax >= az) return dx > 0 ? Direction.EAST : Direction.WEST;
-        if (ay >= az) return dy > 0 ? Direction.UP : Direction.DOWN;
-        return dz > 0 ? Direction.SOUTH : Direction.NORTH;
-    }
-
-    /**
-     * Block's outline AABB in local model space ([0,1]³ for most blocks).
-     */
-    public static Box getModelAabb(BlockState state, BlockView world) {
-        VoxelShape shape = state.getOutlineShape(world, BlockPos.ORIGIN);
-        if (shape.isEmpty()) return new Box(0, 0, 0, 1, 1, 1);
-        return shape.getBoundingBox();
     }
 }

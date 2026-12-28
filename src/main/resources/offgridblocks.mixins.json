@@ -7,9 +7,14 @@
     "DisplayEntityAccessor",
     "BlockDisplayEntityAccessor",
     "BlockItemMixin",
-    "PlayerInteractRangeMixin"
+    "EntityMixin",
+    "PlayerEntityMixin",
+    "ProjectileUtilMixin",
+    "ServerPlayNetworkHandlerMixin"
   ],
-  "client": [],
+  "client": [
+    "GameRendererMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

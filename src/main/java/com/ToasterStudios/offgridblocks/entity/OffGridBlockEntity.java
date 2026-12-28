@@ -1,12 +1,18 @@
 package com.ToasterStudios.offgridblocks.entity;
 
+import com.ToasterStudios.offgridblocks.collision.BlockShapes;
+import com.ToasterStudios.offgridblocks.collision.Contact;
+import com.ToasterStudios.offgridblocks.collision.TiltedShape;
 import com.ToasterStudios.offgridblocks.mixin.BlockDisplayEntityAccessor;
 import com.ToasterStudios.offgridblocks.placement.OffGridPlacement;
 import com.ToasterStudios.offgridblocks.placement.ShadowBlockArea;
+import net.minecraft.block.BedBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockEntityProvider;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.DoorBlock;
+import net.minecraft.block.enums.BedPart;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.entity.BlockEntityTicker;
 import net.minecraft.block.entity.BlockEntityType;
@@ -16,8 +22,6 @@ import net.minecraft.entity.decoration.DisplayEntity;
 import net.minecraft.block.PistonBlock;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.math.Direction;
-import net.minecraft.entity.EntityDimensions;
-import net.minecraft.entity.EntityPose;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.MovementType;
 import net.minecraft.entity.data.DataTracker;
@@ -27,7 +31,10 @@ import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.NbtFloat;
 import net.minecraft.nbt.NbtHelper;
+import net.minecraft.nbt.NbtList;
 import net.minecraft.registry.RegistryKeys;
 import net.minecraft.registry.RegistryEntryLookup;
 import net.minecraft.inventory.Inventory;
@@ -35,21 +42,44 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.World;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Quaterniond;
+import org.joml.Quaternionf;
+import org.joml.Vector3d;
+import org.joml.Vector3f;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
- * A solid, immobile entity whose only job is to provide a player-blocking hitbox
- * at a sub-block position. Visual rendering is handled by a paired BlockDisplay
- * entity whose UUID is stored here.
+ * The solid, clickable half of an off-grid block. The visible half is a paired BlockDisplay whose
+ * UUID is stored here.
+ *
+ * <p>It carries the same rotation as the display, and a block-space point {@code p} is in the world
+ * at {@code position + origin + rotation * p}. Collision, the crosshair and the outline all work
+ * from that, so they line up with what you see. {@link #getBoundingBox()} is only the upright box
+ * around the tilted shape, which the game needs for finding nearby entities.
  */
 public class OffGridBlockEntity extends Entity {
 
     private static final TrackedData<BlockState> BLOCK_STATE =
             DataTracker.registerData(OffGridBlockEntity.class, TrackedDataHandlerRegistry.BLOCK_STATE);
+    private static final TrackedData<Quaternionf> BLOCK_ROTATION =
+            DataTracker.registerData(OffGridBlockEntity.class, TrackedDataHandlerRegistry.QUATERNIONF);
+    private static final TrackedData<Vector3f> BLOCK_ORIGIN =
+            DataTracker.registerData(OffGridBlockEntity.class, TrackedDataHandlerRegistry.VECTOR3F);
+
+    /** Everything worked out from the block and its rotation. Rebuilt only when one of those changes. */
+    private record Geometry(VoxelShape outline, TiltedShape tiltedOutline, TiltedShape tiltedCollision,
+                            Vec3d center, Vec3d size) {}
+
+    private @Nullable Geometry geometry;
+    /** The display-less half of a bed from a version with upright hitboxes: takes its angle from the other half. */
+    private boolean bedHalfNeedsTilt;
 
     private UUID displayUuid;
     private BlockPos shadowPos; // null if this block doesn't need a real BlockEntity
@@ -65,10 +95,6 @@ public class OffGridBlockEntity extends Entity {
 
     // Observer: counts down a manual output pulse (set the mirror observer POWERED for a couple ticks).
     private int observerPulseTicks = 0;
-
-    // Whether this block actually collides (false for rails/redstone/torches/flowers — empty
-    // collision shape). Cached from the block's collision shape whenever the state changes.
-    private boolean solidCollidable = true;
 
     // Piston body fields (only meaningful when representedState is a PistonBlock).
     private UUID pistonHeadUuid;
@@ -114,6 +140,8 @@ public class OffGridBlockEntity extends Entity {
     @Override
     protected void initDataTracker(DataTracker.Builder builder) {
         builder.add(BLOCK_STATE, Blocks.STONE.getDefaultState());
+        builder.add(BLOCK_ROTATION, new Quaternionf());
+        builder.add(BLOCK_ORIGIN, new Vector3f(-0.5f, 0f, -0.5f));
     }
 
     public BlockState getRepresentedState() {
@@ -122,45 +150,111 @@ public class OffGridBlockEntity extends Entity {
 
     public void setRepresentedState(BlockState state) {
         this.dataTracker.set(BLOCK_STATE, state);
-        if (this.getWorld() != null) {
-            this.calculateDimensions();
-            recomputeCollidable();
-        }
+        geometryChanged();
     }
 
-    /** Non-solid blocks (rails, redstone dust, torches, flowers, …) have an empty collision shape and
-     *  must NOT collide — otherwise minecarts bump off rails and players can't walk through plants. */
-    private void recomputeCollidable() {
-        BlockState s = getRepresentedState();
-        try {
-            this.solidCollidable = !s.getCollisionShape(this.getWorld(), BlockPos.ORIGIN).isEmpty();
-        } catch (Exception e) {
-            this.solidCollidable = true; // be safe — default to solid
-        }
+    // --- Shape: follows the block's own shape at the angle it's drawn at ---
+
+    /**
+     * Turn the block about {@code pivot}, a point in the block's own 0..1 space (the middle of its shape).
+     * That point ends up {@code height / 2} above this entity, which is where older versions of the mod
+     * put it too, so blocks saved by them stay in place.
+     */
+    public void setTilt(Quaternionf rotation, Vec3d pivot, double height) {
+        Vector3f turned = rotation.transform(new Vector3f((float) pivot.x, (float) pivot.y, (float) pivot.z));
+        this.dataTracker.set(BLOCK_ROTATION, new Quaternionf(rotation));
+        this.dataTracker.set(BLOCK_ORIGIN, new Vector3f(0f, (float) (height * 0.5), 0f).sub(turned));
+        geometryChanged();
     }
 
-    // --- Dynamic dimensions: hitbox matches the block's actual outline AABB ---
+    public Quaternionf getBlockRotation() {
+        return this.dataTracker.get(BLOCK_ROTATION);
+    }
+
+    public Vector3f getBlockOrigin() {
+        return this.dataTracker.get(BLOCK_ORIGIN);
+    }
+
+    private void geometryChanged() {
+        this.geometry = null;
+        this.setBoundingBox(this.calculateBoundingBox());
+    }
+
+    private Geometry geometry() {
+        if (this.geometry == null) {
+            BlockState state = getRepresentedState();
+            Quaterniond rotation = new Quaterniond(getBlockRotation()).normalize();
+            Vector3f o = getBlockOrigin();
+            VoxelShape outline = BlockShapes.outline(state);
+            Box b = outline.getBoundingBox();
+            Vector3d c = rotation.transform(new Vector3d(b.getCenter().x, b.getCenter().y, b.getCenter().z));
+            this.geometry = new Geometry(outline,
+                    TiltedShape.of(BlockShapes.boxes(outline), rotation, o.x(), o.y(), o.z()),
+                    TiltedShape.of(BlockShapes.collision(state), rotation, o.x(), o.y(), o.z()),
+                    new Vec3d(c.x + o.x(), c.y + o.y(), c.z + o.z()),
+                    new Vec3d(b.getLengthX(), b.getLengthY(), b.getLengthZ()));
+        }
+        return this.geometry;
+    }
 
     @Override
-    public EntityDimensions getDimensions(EntityPose pose) {
-        // getWorld() can be null during very early construction — fall back to a unit cube.
-        if (this.getWorld() == null) return EntityDimensions.fixed(1.0f, 1.0f);
-        Box box = OffGridPlacement.getModelAabb(getRepresentedState(), this.getWorld());
-        float width = (float) Math.max(box.maxX - box.minX, box.maxZ - box.minZ);
-        float height = (float) (box.maxY - box.minY);
-        if (width <= 0f) width = 1.0f;
-        if (height <= 0f) height = 1.0f;
-        return EntityDimensions.fixed(width, height);
+    protected Box calculateBoundingBox() {
+        if (this.dataTracker == null) return super.calculateBoundingBox(); // still inside Entity's constructor
+        TiltedShape s = geometry().tiltedOutline;
+        Vec3d at = this.getPos();
+        return new Box(at.x + s.minX, at.y + s.minY, at.z + s.minZ, at.x + s.maxX, at.y + s.maxY, at.z + s.maxZ);
+    }
+
+    /** Relative to {@link #getPos()}. */
+    public TiltedShape getCollisionTiltedShape() {
+        return geometry().tiltedCollision;
+    }
+
+    /** Relative to {@link #getPos()}. */
+    public TiltedShape getOutlineTiltedShape() {
+        return geometry().tiltedOutline;
+    }
+
+    /** The untilted outline, for drawing with the block's rotation applied. */
+    public VoxelShape getOutlineVoxelShape() {
+        return geometry().outline;
+    }
+
+    /** The middle of the block as drawn. */
+    public Vec3d getBlockCenter() {
+        return this.getPos().add(geometry().center);
+    }
+
+    /** The box this block would fill if it weren't tilted. Redstone, pistons and portals reason in these. */
+    public Box getUprightBox() {
+        Vec3d size = geometry().size;
+        return Box.of(getBlockCenter(), size.x, size.y, size.z);
+    }
+
+    /** Off-grid blocks whose untilted box touches {@code area}. */
+    public static List<OffGridBlockEntity> find(World level, Box area, Predicate<OffGridBlockEntity> filter) {
+        return level.getEntitiesByClass(OffGridBlockEntity.class, area.expand(1.0),
+                e -> filter.test(e) && e.getUprightBox().intersects(area));
+    }
+
+    /** Where a line first touches this block's real surface, or null. */
+    public @Nullable Contact raycast(Vec3d from, Vec3d to) {
+        Contact hit = new Contact();
+        getOutlineTiltedShape().raycast(from.x - getX(), from.y - getY(), from.z - getZ(),
+                to.x - from.x, to.y - from.y, to.z - from.z, hit);
+        return hit.hit ? hit : null;
+    }
+
+    /** Which way the surface faces at a point on it. */
+    public Vec3d surfaceNormal(Vec3d point) {
+        double[] n = geometry().tiltedOutline.normalAt(point.x - getX(), point.y - getY(), point.z - getZ());
+        return new Vec3d(n[0], n[1], n[2]);
     }
 
     @Override
     public void onTrackedDataSet(TrackedData<?> data) {
         super.onTrackedDataSet(data);
-        // When the client receives the BlockState, recompute the bounding box to match the visual.
-        if (BLOCK_STATE.equals(data)) {
-            this.calculateDimensions();
-            if (this.getWorld() != null) recomputeCollidable();
-        }
+        if (BLOCK_STATE.equals(data) || BLOCK_ROTATION.equals(data) || BLOCK_ORIGIN.equals(data)) geometryChanged();
     }
 
     public UUID getDisplayUuid() {
@@ -193,7 +287,7 @@ public class OffGridBlockEntity extends Entity {
 
     public void markAsPortal() {
         this.isPortal = true;
-        this.calculateDimensions();
+        geometryChanged();
     }
 
     /**
@@ -255,11 +349,20 @@ public class OffGridBlockEntity extends Entity {
         }
     }
 
-    // --- Collision: this is what makes the entity act as a solid wall ---
+    // --- Being solid ---
+
+    /** Portals are walk-through; so are rails, redstone, torches and plants. */
+    public boolean isSolid() {
+        return !this.isPortal && !getCollisionTiltedShape().isEmpty();
+    }
+
+    /**
+     * Always no: vanilla would collide with the upright box around the block. TiltedCollisions does the
+     * real thing instead.
+     */
     @Override
     public boolean isCollidable() {
-        // Portals are walk-through; so are non-solid blocks (rails, redstone, torches, plants).
-        return !this.isPortal && this.solidCollidable;
+        return false;
     }
 
     @Override
@@ -294,6 +397,8 @@ public class OffGridBlockEntity extends Entity {
 
         if (this.getWorld().isClient) return;
         if (!(this.getWorld() instanceof ServerWorld serverWorld)) return;
+
+        if (this.bedHalfNeedsTilt) tiltLikeOtherBedHalf(serverWorld);
 
         // Pull state changes from the shadow block every tick so cake bites, lever toggles,
         // door open/close, furnace lit-state, etc. propagate to the visible BlockDisplay.
@@ -381,7 +486,7 @@ public class OffGridBlockEntity extends Entity {
             org.joml.Quaternionf headRot = OffGridPlacement.faceAlong(look);
 
             double cx = this.getX();
-            double cy = this.getBoundingBox().getCenter().y;
+            double cy = this.getBlockCenter().y;
             double cz = this.getZ();
             OffGridBlockEntity head = OffGridPlacement.spawnHeadless(
                     world, headState, cx, cy, cz, headRot, this.placementYaw, this.placementPitch);
@@ -428,11 +533,11 @@ public class OffGridBlockEntity extends Entity {
 
         // 1. Off-grid power sources TOUCHING the piston — but not on the head side (a piston can't
         //    be powered through its own face, matching vanilla).
-        Box search = this.getBoundingBox().expand(0.35);
-        Vec3d center = this.getBoundingBox().getCenter();
-        for (OffGridBlockEntity e : world.getEntitiesByClass(OffGridBlockEntity.class, search, e -> e != this)) {
+        Box search = this.getUprightBox().expand(0.35);
+        Vec3d center = this.getBlockCenter();
+        for (OffGridBlockEntity e : find(world, search, e -> e != this)) {
             if (!isRedstoneSource(e.getRepresentedState())) continue;
-            Vec3d dir = e.getBoundingBox().getCenter().subtract(center);
+            Vec3d dir = e.getBlockCenter().subtract(center);
             if (dir.lengthSquared() > 1.0e-6 && dir.normalize().dotProduct(faceVec) > 0.5) {
                 continue; // source is on the head side — ignore
             }
@@ -564,7 +669,7 @@ public class OffGridBlockEntity extends Entity {
     private java.util.List<UUID> collectMovable(ServerWorld world, Vec3d forward, boolean isPull) {
         java.util.LinkedHashSet<UUID> set = new java.util.LinkedHashSet<>();
         java.util.ArrayDeque<OffGridBlockEntity> queue = new java.util.ArrayDeque<>();
-        Vec3d center = this.getBoundingBox().getCenter();
+        Vec3d center = this.getBlockCenter();
 
         if (isPull) {
             OffGridBlockEntity f = findOffGridAt(world, center.add(forward));
@@ -584,7 +689,7 @@ public class OffGridBlockEntity extends Entity {
         while (!queue.isEmpty()) {
             OffGridBlockEntity b = queue.poll();
             if (!isSticky(b.getRepresentedState())) continue;
-            Vec3d bc = b.getBoundingBox().getCenter();
+            Vec3d bc = b.getBlockCenter();
             for (Direction d : Direction.values()) {
                 if (set.size() >= PISTON_PUSH_LIMIT) break;
                 OffGridBlockEntity n = findOffGridAt(world, bc.add(Vec3d.of(d.getVector())));
@@ -611,9 +716,9 @@ public class OffGridBlockEntity extends Entity {
                 point.x + r, point.y + r, point.z + r);
         OffGridBlockEntity best = null;
         double bestDist = Double.MAX_VALUE;
-        for (OffGridBlockEntity e : world.getEntitiesByClass(OffGridBlockEntity.class, probeBox,
+        for (OffGridBlockEntity e : find(world, probeBox,
                 e -> e != this && !e.isPistonHead && e != null)) {
-            double d = e.getBoundingBox().getCenter().squaredDistanceTo(point);
+            double d = e.getBlockCenter().squaredDistanceTo(point);
             if (d < bestDist) { bestDist = d; best = e; }
         }
         return best;
@@ -660,6 +765,31 @@ public class OffGridBlockEntity extends Entity {
                     ((BlockDisplayEntityAccessor) blockDisplay).offgridblocks$setBlockState(shadowState);
                 }
             }
+            if (shadowState.getBlock() instanceof DoorBlock) openOtherHalf(world, shadowState);
+        }
+    }
+
+    /** The two halves' hidden blocks aren't next to each other, so vanilla can't swing them together. */
+    private void openOtherHalf(ServerWorld world, BlockState door) {
+        if (this.siblingUuid == null || !(world.getEntity(this.siblingUuid) instanceof OffGridBlockEntity other)
+                || other.shadowPos == null) return;
+        BlockState half = world.getBlockState(other.shadowPos);
+        if (half.isOf(door.getBlock()) && half.get(DoorBlock.OPEN) != door.get(DoorBlock.OPEN)) {
+            world.setBlockState(other.shadowPos, half.with(DoorBlock.OPEN, door.get(DoorBlock.OPEN)), Block.NOTIFY_LISTENERS);
+            other.syncFromShadow(world);
+        }
+    }
+
+    /** One display draws a whole bed, so its far half is only a hitbox and saved no angle of its own. */
+    private void tiltLikeOtherBedHalf(ServerWorld world) {
+        if (this.siblingUuid == null) {
+            this.bedHalfNeedsTilt = false;
+        } else if (world.getEntity(this.siblingUuid) instanceof OffGridBlockEntity other) {
+            this.bedHalfNeedsTilt = false;
+            setPlacementRotation(other.placementYaw, other.placementPitch);
+            setRepresentedState(getRepresentedState().with(BedBlock.PART, BedPart.HEAD));
+            Box model = BlockShapes.bounds(getRepresentedState());
+            setTilt(other.getBlockRotation(), model.getCenter(), model.getLengthY());
         }
     }
 
@@ -690,13 +820,13 @@ public class OffGridBlockEntity extends Entity {
         // Breaking a piece of an obsidian portal frame extinguishes the connected portal.
         if (this.getRepresentedState().isOf(Blocks.OBSIDIAN) && this.getWorld() instanceof ServerWorld sw) {
             com.ToasterStudios.offgridblocks.portal.OffGridPortals.onObsidianBroken(
-                    sw, BlockPos.ofFloored(this.getBoundingBox().getCenter()));
+                    sw, BlockPos.ofFloored(this.getBlockCenter()));
         }
 
         // Fire any observer that faces this block (it's about to be removed).
         if (this.getWorld() instanceof ServerWorld ow) {
             com.ToasterStudios.offgridblocks.observer.OffGridObservers.notifyChange(
-                    ow, BlockPos.ofFloored(this.getBoundingBox().getCenter()));
+                    ow, BlockPos.ofFloored(this.getBlockCenter()));
         }
 
         this.discardWithDisplay();
@@ -780,11 +910,28 @@ public class OffGridBlockEntity extends Entity {
         }
         this.isPortal = nbt.getBoolean("IsPortal");
         this.isPistonHead = nbt.getBoolean("IsPistonHead");
+        this.pistonSticky = nbt.getBoolean("PistonSticky");
         this.extensionTick = nbt.getInt("ExtensionTick");
         this.extensionDir = nbt.getInt("ExtensionDir");
         if (nbt.containsUuid("SiblingUuid")) this.siblingUuid = nbt.getUuid("SiblingUuid");
         if (nbt.contains("LightPos")) {
             NbtHelper.toBlockPos(nbt, "LightPos").ifPresent(p -> this.lightPos = p);
+        }
+
+        NbtList tilt = nbt.getList("BlockTilt", NbtElement.FLOAT_TYPE);
+        if (tilt.size() == 7) {
+            this.dataTracker.set(BLOCK_ROTATION, new Quaternionf(tilt.getFloat(0), tilt.getFloat(1), tilt.getFloat(2), tilt.getFloat(3)));
+            this.dataTracker.set(BLOCK_ORIGIN, new Vector3f(tilt.getFloat(4), tilt.getFloat(5), tilt.getFloat(6)));
+            geometryChanged();
+        } else {
+            // Saved by a version that only had upright hitboxes: work the angle out from how it was placed.
+            Quaternionf rotation = this.isPortal ? new Quaternionf()
+                    : this.isPistonHead || getRepresentedState().getBlock() instanceof PistonBlock
+                    ? OffGridPlacement.faceAlong(lookVector(this.placementYaw, this.placementPitch))
+                    : OffGridPlacement.lookRotation(this.placementYaw, this.placementPitch);
+            Box model = BlockShapes.bounds(getRepresentedState());
+            setTilt(rotation, model.getCenter(), model.getLengthY());
+            this.bedHalfNeedsTilt = this.displayUuid == null && getRepresentedState().getBlock() instanceof BedBlock;
         }
     }
 
@@ -805,9 +952,16 @@ public class OffGridBlockEntity extends Entity {
         if (this.mirrorStandInPos != null) nbt.put("MirrorStandInPos", NbtHelper.fromBlockPos(this.mirrorStandInPos));
         if (this.isPortal) nbt.putBoolean("IsPortal", true);
         if (this.isPistonHead) nbt.putBoolean("IsPistonHead", true);
+        if (this.pistonSticky) nbt.putBoolean("PistonSticky", true);
         if (this.extensionTick != 0) nbt.putInt("ExtensionTick", this.extensionTick);
         if (this.extensionDir != 0) nbt.putInt("ExtensionDir", this.extensionDir);
         if (this.siblingUuid != null) nbt.putUuid("SiblingUuid", this.siblingUuid);
         if (this.lightPos != null) nbt.put("LightPos", NbtHelper.fromBlockPos(this.lightPos));
+        if (this.bedHalfNeedsTilt) return; // not known yet
+        Quaternionf q = getBlockRotation();
+        Vector3f o = getBlockOrigin();
+        NbtList tilt = new NbtList();
+        for (float f : new float[]{q.x(), q.y(), q.z(), q.w(), o.x(), o.y(), o.z()}) tilt.add(NbtFloat.of(f));
+        nbt.put("BlockTilt", tilt);
     }
 }

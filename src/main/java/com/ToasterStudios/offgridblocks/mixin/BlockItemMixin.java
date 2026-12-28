@@ -7,6 +7,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.ItemUsageContext;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.ActionResult;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -44,7 +45,7 @@ public class BlockItemMixin {
                 player,
                 self.getBlock().getDefaultState(),
                 context.getHitPos(),
-                context.getSide()
+                Vec3d.of(context.getSide().getVector())
         );
 
         if (placed && !player.getAbilities().creativeMode) {

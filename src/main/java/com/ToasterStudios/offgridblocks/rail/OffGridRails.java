@@ -53,7 +53,7 @@ public final class OffGridRails {
     private static void controlCart(ServerWorld world, AbstractMinecartEntity cart) {
         Vec3d pos = cart.getPos();
         Box area = new Box(pos.subtract(SEARCH, SEARCH, SEARCH), pos.add(SEARCH, SEARCH, SEARCH));
-        List<OffGridBlockEntity> rails = world.getEntitiesByClass(OffGridBlockEntity.class, area,
+        List<OffGridBlockEntity> rails = OffGridBlockEntity.find(world, area,
                 e -> isRail(e.getRepresentedState()));
 
         if (rails.isEmpty()) {
@@ -67,10 +67,10 @@ public final class OffGridRails {
         OffGridBlockEntity nearest = null;
         double nearestDist = Double.MAX_VALUE;
         for (OffGridBlockEntity r : rails) {
-            double d = r.getBoundingBox().getCenter().squaredDistanceTo(pos);
+            double d = r.getBlockCenter().squaredDistanceTo(pos);
             if (d < nearestDist) { nearestDist = d; nearest = r; }
         }
-        Vec3d railCenter = nearest.getBoundingBox().getCenter();
+        Vec3d railCenter = nearest.getBlockCenter();
 
         // Current heading from velocity; if stationary, derive it from the rail line + rider facing.
         Vec3d forward = new Vec3d(cart.getVelocity().x, 0, cart.getVelocity().z);
@@ -95,7 +95,7 @@ public final class OffGridRails {
         OffGridBlockEntity next = null;
         double bestScore = -1.0;
         for (OffGridBlockEntity r : rails) {
-            Vec3d c = r.getBoundingBox().getCenter();
+            Vec3d c = r.getBlockCenter();
             Vec3d to = new Vec3d(c.x - pos.x, 0, c.z - pos.z);
             double dist = to.length();
             if (dist < 0.25) continue; // basically the rail we're on
@@ -113,7 +113,7 @@ public final class OffGridRails {
         Vec3d heading = forward;
         Vec3d waypoint = railCenter;
         if (next != null) {
-            waypoint = next.getBoundingBox().getCenter();
+            waypoint = next.getBlockCenter();
             Vec3d to = new Vec3d(waypoint.x - pos.x, 0, waypoint.z - pos.z);
             if (to.lengthSquared() > 1.0e-4) {
                 heading = forward.multiply(0.35).add(to.normalize().multiply(0.65)).normalize();
@@ -145,12 +145,12 @@ public final class OffGridRails {
         OffGridBlockEntity a = null, b = null;
         double da = Double.MAX_VALUE, db = Double.MAX_VALUE;
         for (OffGridBlockEntity r : rails) {
-            double d = r.getBoundingBox().getCenter().squaredDistanceTo(pos);
+            double d = r.getBlockCenter().squaredDistanceTo(pos);
             if (d < da) { db = da; b = a; da = d; a = r; }
             else if (d < db) { db = d; b = r; }
         }
         if (a == null || b == null) return null;
-        Vec3d line = b.getBoundingBox().getCenter().subtract(a.getBoundingBox().getCenter());
+        Vec3d line = b.getBlockCenter().subtract(a.getBlockCenter());
         line = new Vec3d(line.x, 0, line.z);
         if (line.lengthSquared() < 1.0e-4) return null;
         line = line.normalize();

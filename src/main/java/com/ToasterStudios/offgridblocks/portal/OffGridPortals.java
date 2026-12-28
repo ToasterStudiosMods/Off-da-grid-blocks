@@ -105,7 +105,7 @@ public final class OffGridPortals {
 
     private static boolean isObsidianCell(ServerWorld world, BlockPos cell) {
         Box box = new Box(cell).contract(0.25);
-        for (OffGridBlockEntity e : world.getEntitiesByClass(OffGridBlockEntity.class, box, e -> true)) {
+        for (OffGridBlockEntity e : OffGridBlockEntity.find(world, box, e -> true)) {
             if (e.getRepresentedState().isOf(Blocks.OBSIDIAN)) return true;
         }
         return false;
@@ -114,7 +114,7 @@ public final class OffGridPortals {
     /** A cell is "empty" if no off-grid block occupies it (portal blocks don't count as blocking). */
     private static boolean isEmptyCell(ServerWorld world, BlockPos cell) {
         Box box = new Box(cell).contract(0.25);
-        for (OffGridBlockEntity e : world.getEntitiesByClass(OffGridBlockEntity.class, box, e -> true)) {
+        for (OffGridBlockEntity e : OffGridBlockEntity.find(world, box, e -> true)) {
             if (!e.isPortal()) return false;
         }
         return true;
@@ -134,7 +134,7 @@ public final class OffGridPortals {
 
     private static OffGridBlockEntity portalAt(ServerWorld world, BlockPos cell) {
         Box box = new Box(cell).contract(0.25);
-        for (OffGridBlockEntity e : world.getEntitiesByClass(OffGridBlockEntity.class, box, OffGridBlockEntity::isPortal)) {
+        for (OffGridBlockEntity e : OffGridBlockEntity.find(world, box, OffGridBlockEntity::isPortal)) {
             return e;
         }
         return null;

@@ -23,9 +23,9 @@ public final class OffGridObservers {
     public static void notifyChange(ServerWorld world, BlockPos cell) {
         Box near = new Box(cell).expand(RANGE);
         Vec3d cellCenter = Vec3d.ofCenter(cell);
-        for (OffGridBlockEntity obs : world.getEntitiesByClass(OffGridBlockEntity.class, near,
+        for (OffGridBlockEntity obs : OffGridBlockEntity.find(world, near,
                 e -> e.getRepresentedState().getBlock() instanceof ObserverBlock)) {
-            Vec3d toCell = cellCenter.subtract(obs.getBoundingBox().getCenter());
+            Vec3d toCell = cellCenter.subtract(obs.getBlockCenter());
             if (toCell.lengthSquared() < 1.0e-4) continue; // the observer itself
             if (obs.getObserverFacing().dotProduct(toCell.normalize()) > FACING_DOT) {
                 obs.fireObserverPulse(world);

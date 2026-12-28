@@ -73,8 +73,9 @@ public class OffGridBlocks implements ModInitializer {
                 targetPos = offGrid.getBlockPos();
                 state = offGrid.getRepresentedState();
             }
-            Vec3d hitVec = hitResult != null ? hitResult.getPos() : offGrid.getBoundingBox().getCenter();
-            Direction face = OffGridPlacement.faceFromHit(hitVec, offGrid.getBoundingBox());
+            Vec3d hitVec = hitResult != null ? hitResult.getPos() : offGrid.getBlockCenter();
+            Vec3d normal = offGrid.surfaceNormal(hitVec);
+            Direction face = Direction.getFacing(normal.x, normal.y, normal.z);
             BlockHitResult fakeHit = new BlockHitResult(hitVec, face, targetPos, false);
 
             if (!sneaking) {
@@ -82,7 +83,7 @@ public class OffGridBlocks implements ModInitializer {
                 // drives it along the off-grid track).
                 if (stack.getItem() == Items.MINECART
                         && offGrid.getRepresentedState().getBlock() instanceof net.minecraft.block.AbstractRailBlock) {
-                    Vec3d c = offGrid.getBoundingBox().getCenter();
+                    Vec3d c = offGrid.getBlockCenter();
                     var cart = net.minecraft.entity.EntityType.MINECART.create(serverWorld);
                     if (cart != null) {
                         cart.refreshPositionAndAngles(c.x, c.y, c.z, player.getYaw(), 0f);
@@ -95,7 +96,7 @@ public class OffGridBlocks implements ModInitializer {
                 // Flint & steel on off-grid obsidian: light a nether portal.
                 if (stack.getItem() == Items.FLINT_AND_STEEL
                         && offGrid.getRepresentedState().isOf(Blocks.OBSIDIAN)) {
-                    BlockPos obsidianCell = BlockPos.ofFloored(offGrid.getBoundingBox().getCenter());
+                    BlockPos obsidianCell = BlockPos.ofFloored(offGrid.getBlockCenter());
                     boolean lit = OffGridPortals.tryLight(serverWorld, obsidianCell, face);
                     if (lit) {
                         serverWorld.playSound(null, obsidianCell,
@@ -129,7 +130,7 @@ public class OffGridBlocks implements ModInitializer {
                 boolean placed = OffGridPlacement.place(
                         serverWorld, player,
                         blockItem.getBlock().getDefaultState(),
-                        hitVec, face
+                        hitVec, normal
                 );
                 if (placed && !player.getAbilities().creativeMode) {
                     stack.decrement(1);
