@@ -40,7 +40,7 @@ final class FeatureTests {
     private static final double GROUND = -60;
     private static final Vec3 UP = new Vec3(0, 1, 0);
 
-    private interface Test { void run() throws Exception; }
+    interface Test { void run() throws Exception; }
 
     static void run() throws Exception {
         test("place-stack-break", FeatureTests::placeStackBreak);
@@ -61,7 +61,7 @@ final class FeatureTests {
         test("reload", FeatureTests::reload);
     }
 
-    private static void test(String name, Test t) throws Exception {
+    static void test(String name, Test t) throws Exception {
         try {
             clearBlocks();
             mode(GameType.CREATIVE);
@@ -78,13 +78,13 @@ final class FeatureTests {
 
     // -- helpers ----------------------------------------------------------------------
 
-    private static void mode(GameType type) throws Exception {
+    static void mode(GameType type) throws Exception {
         server(() -> { serverPlayer().setGameMode(type); return null; });
         ticks(3);
         client(() -> { player().getAbilities().flying = false; player().onUpdateAbilities(); return null; });
     }
 
-    private static void hold(Item item) throws Exception {
+    static void hold(Item item) throws Exception {
         server(() -> {
             serverPlayer().getInventory().clearContent();
             if (item != null) serverPlayer().getInventory().setSelectedItem(new ItemStack(item, Math.min(16, item.getDefaultMaxStackSize())));
@@ -93,11 +93,11 @@ final class FeatureTests {
         ticks(4);
     }
 
-    private static int held() throws Exception {
+    static int held() throws Exception {
         return server(() -> serverPlayer().getInventory().getSelectedItem().getCount());
     }
 
-    private static List<OffGridBlockEntity> blocks() throws Exception {
+    static List<OffGridBlockEntity> blocks() throws Exception {
         return server(() -> {
             List<OffGridBlockEntity> l = new ArrayList<>();
             for (Entity e : level().getAllEntities()) if (e instanceof OffGridBlockEntity b && !b.isRemoved()) l.add(b);
@@ -106,7 +106,7 @@ final class FeatureTests {
         });
     }
 
-    private static List<ItemStack> drops() throws Exception {
+    static List<ItemStack> drops() throws Exception {
         return server(() -> {
             List<ItemStack> l = new ArrayList<>();
             for (Entity e : level().getAllEntities()) if (e instanceof ItemEntity i && !i.isRemoved()) l.add(i.getItem());
@@ -129,16 +129,16 @@ final class FeatureTests {
         click(mc.options.keyAttack);
     }
 
-    private static boolean aimedAt(OffGridBlockEntity b) throws Exception {
+    static boolean aimedAt(OffGridBlockEntity b) throws Exception {
         return client(() -> mc.hitResult instanceof EntityHitResult h && h.getEntity().getId() == b.getId());
     }
 
     /** Place through the mod's own placement, with the player looking the given way. Bottom of the block on {@code at}. */
-    private static OffGridBlockEntity put(Block block, Vec3 at, double yaw, double pitch) throws Exception {
+    static OffGridBlockEntity put(Block block, Vec3 at, double yaw, double pitch) throws Exception {
         return put(block.defaultBlockState(), at, UP, yaw, pitch);
     }
 
-    private static OffGridBlockEntity put(BlockState state, Vec3 at, Vec3 normal, double yaw, double pitch) throws Exception {
+    static OffGridBlockEntity put(BlockState state, Vec3 at, Vec3 normal, double yaw, double pitch) throws Exception {
         List<OffGridBlockEntity> before = blocks();
         ticks(4);
         server(() -> {
@@ -155,11 +155,11 @@ final class FeatureTests {
         throw new IllegalStateException("nothing was placed for " + state);
     }
 
-    private static Vec3 middle(OffGridBlockEntity b) throws Exception {
+    static Vec3 middle(OffGridBlockEntity b) throws Exception {
         return server(b::getBlockCenter);
     }
 
-    private static BlockState state(OffGridBlockEntity b) throws Exception {
+    static BlockState state(OffGridBlockEntity b) throws Exception {
         return server(b::getRepresentedState);
     }
 
@@ -178,7 +178,7 @@ final class FeatureTests {
         });
     }
 
-    private static void closeMenu() throws Exception {
+    static void closeMenu() throws Exception {
         client(() -> { if (mc.gui.screen() != null) player().closeContainer(); return null; });
         ticks(4);
     }
@@ -547,19 +547,6 @@ final class FeatureTests {
             detail += String.format(" [height %.2f, %.2f from the middle]", y, moved);
         }
         check("sneak-edge", kept == 8, "stayed on in " + kept + " of 8 directions;" + detail);
-
-        // How far away can a survival player use one?
-        clearBlocks();
-        mode(GameType.SURVIVAL);
-        OffGridBlockEntity target = put(Blocks.STONE, new Vec3(222.5, GROUND + 1, 200.5), 0, 0);
-        double reach = 0;
-        for (double away = 2; away < 5; away += 0.25) {
-            tp(222.5, GROUND, 200 - away, 0, 0);
-            aim(middle(target));
-            if (aimedAt(target)) reach = away;
-        }
-        info("REACH survival " + reach + ", normal blocks " + client(() -> player().blockInteractionRange()));
-        mode(GameType.CREATIVE);
 
         // Crouch under a tilted block and let go of sneak.
         clearBlocks();

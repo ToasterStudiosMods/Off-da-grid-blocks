@@ -57,6 +57,7 @@ public final class AutoTest {
             createWorld();
             if (only.equals("all") || only.contains("hitbox")) HitboxTests.run();
             if (only.equals("all") || only.contains("features")) FeatureTests.run();
+            if (only.equals("all") || only.contains("reach")) ReachTests.run();
         } catch (Throwable t) {
             LOG.error("OGTEST FAIL script: stopped", t);
             fail++;

@@ -1,9 +1,12 @@
 package com.ToasterStudios.offgridblocks.mixin;
 
 import com.ToasterStudios.offgridblocks.collision.TiltedCollisions;
+import com.ToasterStudios.offgridblocks.entity.OffGridBlockEntity;
+import com.ToasterStudios.offgridblocks.entity.OffGridReach;
 import com.ToasterStudios.offgridblocks.placement.ShadowBlockArea;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
@@ -19,6 +22,13 @@ public abstract class PlayerMixin {
     @ModifyReturnValue(method = "isWithinBlockInteractionRange", at = @At("RETURN"))
     private boolean offgridblocks$reachHiddenRegion(boolean original, BlockPos pos, double buffer) {
         return original || ShadowBlockArea.isShadowPos(pos);
+    }
+
+    /** Using and picking off-grid blocks works from as far away as it does for normal blocks. */
+    @ModifyReturnValue(method = "isWithinEntityInteractionRange(Lnet/minecraft/world/entity/Entity;D)Z", at = @At("RETURN"))
+    private boolean offgridblocks$blockReach(boolean original, Entity entity, double slack) {
+        if (!(entity instanceof OffGridBlockEntity block)) return original;
+        return OffGridReach.canReach((Player) (Object) this, block, Math.min(slack, OffGridReach.SERVER_SLACK));
     }
 
     /** Sneaking must stop at the real edge of a tilted block, and not mid-air next to it. */

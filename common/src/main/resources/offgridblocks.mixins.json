@@ -12,7 +12,10 @@
     "ProjectileUtilMixin",
     "ServerGamePacketListenerImplMixin"
   ],
-  "client": [],
+  "client": [
+    "LocalPlayerMixin",
+    "MinecraftMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

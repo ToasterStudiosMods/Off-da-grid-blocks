@@ -20,7 +20,7 @@ Minecraft 26.x isn't obfuscated: Mojang names, no mappings, and no remapping plu
 
 ## Tests in the game
 
-`autotest/` is a separate, test-only mod; its one jar loads on both loaders and must never be published. Build it with `sh gradlew :autotest:build`, put it in `mods/` beside the real jar (and Fabric API on Fabric), and start the game. It makes a flat world, plays by itself and logs `OGTEST PASS|FAIL`. `-Doffgridtest=hitbox` or `features` runs half of it.
+`autotest/` is a separate, test-only mod; its one jar loads on both loaders and must never be published. Build it with `sh gradlew :autotest:build`, put it in `mods/` beside the real jar (and Fabric API on Fabric), and start the game. It makes a flat world, plays by itself and logs `OGTEST PASS|FAIL`. `-Doffgridtest=hitbox`, `features` or `reach` runs one part of it.
 
 It judges hitboxes against the matrix the block is drawn with and vanilla's own shape and ray code, not against this mod's maths.
 
@@ -50,6 +50,7 @@ Limits: players and mobs still have upright boxes themselves, so on a slope the 
 
 ## Changed on purpose
 
+- Off-grid blocks use the player's block reach (4.5 in survival) for aiming, using, placing against and breaking, instead of entity reach (3). The server allows 1 block extra, as it does for normal blocks. Other entities are unchanged. See `OffGridReach`.
 - Beds place two halves, like doors. In 26.4 `BedBlock` has no block entity, so each half is drawn separately. Checked in game: both halves show.
 - Anvils now get a hidden real block, because their screen needs one to stay open.
 - Placing on an off-grid block pushes out along its real face. Placing on normal blocks is the same as before.
@@ -59,10 +60,9 @@ Limits: players and mobs still have upright boxes themselves, so on a slope the 
 
 1. A dedicated server hasn't been tried (needs the EULA accepted): rubber-banding, the flying kick, and two players at once.
 2. Worlds saved by the 1.21.1 version haven't been loaded.
-3. Survival players reach off-grid blocks from 3 blocks away, not 4.5, because the game treats them as entities. `main` is the same.
-4. Nether portals put you on a new platform at the matching coordinates, not back at the portal you left, as on `main`.
-5. Rewrite the Modrinth description: it still says collision is upright, 1.21.1 and Fabric only.
-6. Publishing on Modrinth and merging into `main` both wait for the owner's yes.
+3. Nether portals put you on a new platform at the matching coordinates, not back at the portal you left, as on `main`.
+4. Rewrite the Modrinth description: it still says collision is upright, 1.21.1 and Fabric only.
+5. Publishing on Modrinth and merging into `main` both wait for the owner's yes.
 
 ## Features that must keep working
 
