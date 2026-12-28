@@ -188,6 +188,9 @@ final class FeatureTests {
         mode(GameMode.SURVIVAL);
         tp(0.5, GROUND, 200.5, 25, 0);
         hold(Items.STONE);
+        // First test after a long teleport: until the ground arrives there is nothing to click.
+        aim(new Vec3d(-0.3, GROUND, 202.0));
+        waitFor(200, () -> mc.crosshairTarget != null && mc.crosshairTarget.getType() == net.minecraft.util.hit.HitResult.Type.BLOCK);
         use(new Vec3d(-0.3, GROUND, 202.0));
         List<OffGridBlockEntity> l = blocks();
         if (!check("place", l.size() == 1 && held() == 15, l.size() + " block placed by a real click, " + held() + " of 16 left")) return;
@@ -429,14 +432,17 @@ final class FeatureTests {
                             pushed, t1.distanceTo(t0), s2.distanceTo(s0), t2.distanceTo(t0), blocks().size()));
             check(String.format("piston-fit-%.0f/%.0f", dir[0], dir[1]), fit < 0.001, String.format("after moving, hitbox and drawing differ by %.6f", fit));
         }
-        clearBlocks();
         Vec3d at = new Vec3d(160.5, GROUND + 2, 200.5);
-        put(Blocks.PISTON.getDefaultState(), at, UP, 0, 0);
-        OffGridBlockEntity obsidian = put(Blocks.OBSIDIAN.getDefaultState(), at.add(0, 0, 1), UP, 0, 0);
-        Vec3d before = middle(obsidian);
-        put(Blocks.REDSTONE_BLOCK.getDefaultState(), at.add(0, 0, -1), UP, 0, 0);
-        ticks(15);
-        check("piston-obsidian", middle(obsidian).distanceTo(before) < 1.0e-6, String.format("obsidian moved %.3f", middle(obsidian).distanceTo(before)));
+        for (Block still : new Block[]{Blocks.OBSIDIAN, Blocks.CRYING_OBSIDIAN, Blocks.RESPAWN_ANCHOR, Blocks.REINFORCED_DEEPSLATE}) {
+            clearBlocks();
+            put(Blocks.PISTON.getDefaultState(), at, UP, 0, 0);
+            OffGridBlockEntity heavy = put(still.getDefaultState(), at.add(0, 0, 1), UP, 0, 0);
+            Vec3d before = middle(heavy);
+            put(Blocks.REDSTONE_BLOCK.getDefaultState(), at.add(0, 0, -1), UP, 0, 0);
+            ticks(15);
+            double moved = middle(heavy).distanceTo(before);
+            check("piston-" + still.getTranslationKey().replaceAll(".*\\.", ""), moved < 1.0e-6, String.format("moved %.3f", moved));
+        }
         clearBlocks();
         // Lever-powered through dust.
         OffGridBlockEntity piston = put(Blocks.PISTON.getDefaultState(), new Vec3d(163.5, GROUND, 200.5), UP, -90, 0);
@@ -623,9 +629,10 @@ final class FeatureTests {
         walkInto(204.0);
         boolean nether = waitFor(200, () -> mc.world != null && mc.world.getRegistryKey() == World.NETHER);
         press(mc.options.forwardKey, false);
+        press(mc.options.jumpKey, false);
         ticks(20);
         String at = client(() -> player().getPos().toString());
-        check("portal-to-nether", nether, "in the nether at " + at);
+        check("portal-to-nether", nether, "reached the nether: " + nether + ", at " + at);
         if (!nether) return;
         // Come back through one built there.
         ticks(125);
@@ -661,9 +668,7 @@ final class FeatureTests {
     private static void walkInto(double z) throws Exception {
         press(mc.options.forwardKey, true);
         client(() -> { look(0, 0); return null; });
-        press(mc.options.jumpKey, true);
-        ticks(12);
-        press(mc.options.jumpKey, false);
+        press(mc.options.jumpKey, true); // held by the caller's wait: one jump from a standstill can land short
     }
 
     private static void speed() throws Exception {

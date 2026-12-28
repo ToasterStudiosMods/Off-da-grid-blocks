@@ -27,7 +27,7 @@ final class OldWorldTests {
     static final String WORLD = "offgridold";
     private static final double GROUND = -60;
     private static final Block[] BLOCKS = {Blocks.STONE, Blocks.OAK_STAIRS, Blocks.STONE_SLAB, Blocks.OAK_FENCE, Blocks.CHEST,
-            Blocks.OAK_DOOR, Blocks.RED_BED, Blocks.STICKY_PISTON, Blocks.LEVER, Blocks.RAIL, Blocks.SUNFLOWER, Blocks.GLOWSTONE, Blocks.WHITE_CARPET};
+            Blocks.OAK_DOOR, Blocks.RED_BED, Blocks.STICKY_PISTON, Blocks.LEVER, Blocks.RAIL, Blocks.SUNFLOWER, Blocks.POPPY, Blocks.GLOWSTONE, Blocks.WHITE_CARPET};
 
     private static Path notes() {
         return mc.runDirectory.toPath().resolve("offgridtest-old.txt");

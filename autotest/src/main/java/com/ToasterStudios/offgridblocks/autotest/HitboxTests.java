@@ -27,14 +27,16 @@ final class HitboxTests {
 
     static void run() throws Exception {
         for (Block b : new Block[]{Blocks.STONE, Blocks.STONE_SLAB, Blocks.OAK_STAIRS, Blocks.OAK_FENCE, Blocks.WHITE_CARPET,
-                Blocks.OAK_DOOR, Blocks.CHEST, Blocks.CACTUS}) crosshair(b.getDefaultState());
+                Blocks.OAK_DOOR, Blocks.CHEST, Blocks.CACTUS, Blocks.SUNFLOWER}) crosshair(b.getDefaultState());
         for (Block b : new Block[]{Blocks.STONE, Blocks.STONE_SLAB, Blocks.OAK_STAIRS, Blocks.OAK_FENCE, Blocks.WHITE_CARPET}) {
             walkInto(b.getDefaultState());
             standOn(b.getDefaultState());
         }
+        flowers();
         beds();
         ramps();
         itemsLand();
+        outlineLines();
         outlinePictures();
     }
 
@@ -121,6 +123,20 @@ final class HitboxTests {
         return 1;
     }
 
+    /** Vanilla nudges flowers sideways per position, but the drawing doesn't, so the hitbox has to be centred. */
+    private static void flowers() throws Exception {
+        for (Block b : new Block[]{Blocks.POPPY, Blocks.SUNFLOWER, Blocks.SHORT_GRASS}) {
+            clearBlocks();
+            tp(0.5, GROUND, 0.5, 0, 0);
+            OffGridBlockEntity e = spawn(b.getDefaultState(), new Vec3d(0.5, GROUND + 1.6, 3.2), OffGridPlacement.lookRotation(35, 25));
+            waitFor(40, () -> clientCopy(e) != null);
+            Vec3d c = client(() -> clientCopy(e).getOutlineVoxelShape().getBoundingBox().getCenter());
+            double fit = FeatureTests.misfit(e);
+            check("flower-" + name(b.getDefaultState()), Math.abs(c.x - 0.5) < 1.0e-6 && Math.abs(c.z - 0.5) < 1.0e-6 && fit < 0.001,
+                    String.format("hitbox centred at %.4f, %.4f of the block, differs from the drawing by %.6f", c.x, c.z, fit));
+        }
+    }
+
     /** One drawing shows a whole bed: the far half is one block along -z of the same drawing. */
     private static void beds() throws Exception {
         for (double[] tilt : new double[][]{{0, 0}, {40, 20}, {110, -35}, {250, 65}}) {
@@ -139,7 +155,7 @@ final class HitboxTests {
         waitFor(40, () -> clientCopy(far) != null);
         client(() -> { player().getAbilities().flying = true; player().sendAbilitiesUpdate(); return null; });
         double[] n = client(() -> {
-            double hits = 0, wrong = 0, worst = 0, farHits = 0;
+            double hits = 0, wrong = 0, worst = 0, farHits = 0, buried = 0;
             for (int i = 0; i < 400; i++) {
                 Truth t = i % 2 == 0 ? near : other;
                 Box b = t.boxes.get(RANDOM.nextInt(t.boxes.size()));
@@ -148,6 +164,9 @@ final class HitboxTests {
                 Vec3d eye = player().getCameraPosVec(1f), end = eye.add(player().getRotationVec(1f).multiply(player().getEntityInteractionRange()));
                 Vec3d a = near.clip(eye, end), c = other.clip(eye, end);
                 Vec3d real = a == null ? c : c == null || a.squaredDistanceTo(eye) < c.squaredDistanceTo(eye) ? a : c;
+                // A tilted bed can dip into the ground. What the ground hides can't be aimed at.
+                HitResult ground = player().raycast(player().getEntityInteractionRange(), 1f, false);
+                if (real != null && ground.getType() == HitResult.Type.BLOCK && ground.getPos().distanceTo(eye) < real.distanceTo(eye)) { real = null; buried++; }
                 boolean on = mc.crosshairTarget instanceof EntityHitResult e && e.getEntity() instanceof OffGridBlockEntity;
                 if (real != null && on) {
                     hits++;
@@ -155,9 +174,9 @@ final class HitboxTests {
                     worst = Math.max(worst, real.distanceTo(mc.crosshairTarget.getPos()));
                 } else if ((real != null) != on && Math.min(nearMiss(near, eye, end), nearMiss(other, eye, end)) > 1.0e-4) wrong++;
             }
-            return new double[]{hits, wrong, worst, farHits};
+            return new double[]{hits, wrong, worst, farHits, buried};
         });
-        check(name, n[1] == 0 && n[2] < 0.001 && n[3] > 40, String.format("%.0f hits (%.0f on the far half), %.0f wrong, worst error %.6f", n[0], n[3], n[1], n[2]));
+        check(name, n[1] == 0 && n[2] < 0.001 && n[3] > 40, String.format("%.0f hits (%.0f on the far half), %.0f hidden by the ground, %.0f wrong, worst error %.6f", n[0], n[3], n[4], n[1], n[2]));
         client(() -> { player().getAbilities().flying = false; player().sendAbilitiesUpdate(); return null; });
     }
 
@@ -308,7 +327,25 @@ final class HitboxTests {
             for (double[] p : path) if (p[0] > GROUND + 0.7) { down++; if (p[2] == 0) hopsDown++; }
             String detail = String.format("climbed %.2f in %d ticks, airborne %d of %d ticks going up and %d of %d going down, deepest overlap %.4f %s",
                     top, t, hopsUp, onSlope, hopsDown, down, sunk, sunkAt);
-            if (angle == 70) check("ramp-70-is-a-wall", top < 0.7 && sunk <= 0.001, detail);
+            if (angle == 70) {
+                check("ramp-70-is-a-wall", top < 0.7 && sunk <= 0.001, detail);
+                // Holding jump against it must not climb it either. A plain jump is 1.25 high.
+                tp(60.5, GROUND, 18.5, 0, 0);
+                watch(truths);
+                Runnable watchingJumps = everyTick;
+                double[] high = {0};
+                everyTick = () -> { watchingJumps.run(); high[0] = Math.max(high[0], player().getY() - GROUND); };
+                press(mc.options.forwardKey, true);
+                press(mc.options.jumpKey, true);
+                ticks(120);
+                press(mc.options.jumpKey, false);
+                press(mc.options.forwardKey, false);
+                ticks(30);
+                everyTick = null;
+                double end = client(() -> player().getY()) - GROUND;
+                check("ramp-70-cannot-be-hopped-up", high[0] > 1 && high[0] < 1.3 && end < 0.001 && sunk <= 0.001,
+                        String.format("120 ticks of jumping at it got %.2f high and ended %.3f above the ground, deepest overlap %.4f %s", high[0], end, sunk, sunkAt));
+            }
             else check("ramp-" + angle, top > Math.sin(a) * 4 && hopsUp + hopsDown <= 1 && sunk <= 0.001, detail);
         }
     }
@@ -329,6 +366,77 @@ final class HitboxTests {
         double gap = truth.distance(box), depth = truth.depth(box);
         boolean above = box.minY > GROUND + 0.1;
         check("item-lands", depth <= 0.001 && (!above || gap < 0.01), String.format("item came to rest at %s, %.5f from the block, overlap %.4f", box.getCenter(), gap, depth));
+    }
+
+    // -- outline ----------------------------------------------------------------------
+
+    /** Catches the lines the game's own entity renderer emits for the aimed-at block and compares them with the drawing's edges. */
+    private static void outlineLines() throws Exception {
+        for (Block b : new Block[]{Blocks.STONE, Blocks.STONE_SLAB, Blocks.OAK_STAIRS, Blocks.OAK_FENCE, Blocks.WHITE_CARPET}) {
+            double worst = 0, control = 1;
+            int drawn = 0, unaimed = 0;
+            boolean complete = true, aimed = true;
+            for (double[] tilt : tilts()) {
+                clearBlocks();
+                tp(100.5, GROUND, 20.5, 0, 0);
+                OffGridBlockEntity e = spawn(b.getDefaultState(), new Vec3d(100.5, GROUND + 1.5, 22.6), OffGridPlacement.lookRotation((float) tilt[0], (float) tilt[1]));
+                Truth truth = truth(e);
+                waitFor(40, () -> clientCopy(e) != null);
+                List<Vec3d[]> edges = new ArrayList<>();
+                truth.shape.forEachEdge((x0, y0, z0, x1, y1, z1) -> edges.add(new Vec3d[]{truth.world(x0, y0, z0), truth.world(x1, y1, z1)}));
+                // Aim at the middle of a part, since the middle of the whole shape can be empty space.
+                Vec3d target = truth.world(truth.boxes.getFirst().getCenter().x, truth.boxes.getFirst().getCenter().y, truth.boxes.getFirst().getCenter().z);
+                client(() -> { lookAt(target); return null; });
+                ticks(2);
+                aimed &= client(() -> mc.crosshairTarget instanceof EntityHitResult h && h.getEntity().getId() == e.getId());
+                List<Vec3d[]> lines = client(() -> rendered(clientCopy(e)));
+                client(() -> { look(180, 0); return null; });
+                ticks(2);
+                unaimed += client(() -> rendered(clientCopy(e))).size();
+                drawn += lines.size();
+                complete &= lines.size() == edges.size() && !lines.isEmpty();
+                worst = Math.max(worst, Math.max(furthest(lines, edges), furthest(edges, lines)));
+                // Prove the measuring works: the same lines moved 0.05 must not match.
+                List<Vec3d[]> moved = new ArrayList<>();
+                for (Vec3d[] l : lines) moved.add(new Vec3d[]{l[0].add(0, 0.05, 0), l[1].add(0, 0.05, 0)});
+                control = Math.min(control, furthest(moved, edges));
+            }
+            check("outline-" + name(b.getDefaultState()), aimed && complete && unaimed == 0 && worst < 0.001 && control > 0.005, String.format(
+                    "%d lines over 8 tilts, every edge drawn once: %s, worst distance from the drawn edge %.6f, always aimed: %s, lines when looking away %d, control %.4f",
+                    drawn, complete, worst, aimed, unaimed, control));
+        }
+    }
+
+    /** Lines in world space, as the entity render dispatcher draws them. */
+    private static List<Vec3d[]> rendered(OffGridBlockEntity e) {
+        // The mod decides here whether the block is the one aimed at. It ignores the frustum.
+        if (!mc.getEntityRenderDispatcher().shouldRender(e, null, 0, 0, 0)) return List.of();
+        List<Vec3d> points = new ArrayList<>();
+        net.minecraft.client.render.VertexConsumer catcher = new net.minecraft.client.render.VertexConsumer() {
+            @Override public net.minecraft.client.render.VertexConsumer vertex(float x, float y, float z) { points.add(new Vec3d(x, y, z).add(e.getPos())); return this; }
+            @Override public net.minecraft.client.render.VertexConsumer color(int r, int g, int b, int a) { return this; }
+            @Override public net.minecraft.client.render.VertexConsumer texture(float u, float v) { return this; }
+            @Override public net.minecraft.client.render.VertexConsumer overlay(int u, int v) { return this; }
+            @Override public net.minecraft.client.render.VertexConsumer light(int u, int v) { return this; }
+            @Override public net.minecraft.client.render.VertexConsumer normal(float x, float y, float z) { return this; }
+        };
+        mc.getEntityRenderDispatcher().render(e, 0, 0, 0, 0, 1f, new net.minecraft.client.util.math.MatrixStack(),
+                layer -> catcher, 0xF000F0);
+        List<Vec3d[]> lines = new ArrayList<>();
+        for (int i = 0; i + 1 < points.size(); i += 2) lines.add(new Vec3d[]{points.get(i), points.get(i + 1)});
+        return lines;
+    }
+
+    /** The worst mismatch when each line in {@code a} is paired with its closest line in {@code b}, ends in either order. */
+    private static double furthest(List<Vec3d[]> a, List<Vec3d[]> b) {
+        double worst = 0;
+        for (Vec3d[] l : a) {
+            double best = Double.MAX_VALUE;
+            for (Vec3d[] m : b) best = Math.min(best, Math.min(
+                    Math.max(l[0].distanceTo(m[0]), l[1].distanceTo(m[1])), Math.max(l[0].distanceTo(m[1]), l[1].distanceTo(m[0]))));
+            worst = Math.max(worst, best);
+        }
+        return worst;
     }
 
     // -- pictures ---------------------------------------------------------------------
